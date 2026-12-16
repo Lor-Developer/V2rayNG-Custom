@@ -1,7 +1,30 @@
-name="action_stop_service">توقف سرویس</string>
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Sela</string>
+    <string name="app_widget_name">تعویض</string>
+    <string name="app_tile_name">تعویض</string>
+    <string name="app_tile_first_use">برای اولین استفاده از این قابلیت، لطفاً ابتدا از داخل برنامه یک سرور اضافه کنید</string>
+    <string name="navigation_drawer_open">باز کردن منو کشویی</string>
+    <string name="navigation_drawer_close">بستن منو کشویی</string>
+    <string name="migration_success">انتقال داده‌ها با موفقیت انجام شد!</string>
+    <string name="action_stop_service">توقف سرویس</string>
     <string name="action_ok">تأیید</string>
     <string name="action_cancel">لغو</string>
-    <string name="
+    <string name="migration_fail">انتقال داده‌ها با شکست مواجه شد!</string>
+    <string name="pull_down_to_refresh">برای بروزرسانی، صفحه را به پایین بکشید!</string>
+
+    <!-- Notifications -->
+    <string name="notification_channel_service">سرویس Sela</string>
+    <string name="notification_channel_subscription_updates">به‌روزرسانی اشتراک‌ها</string>
+    <string name="notification_channel_connection_checks">بررسی اتصال</string>
+    <string name="notification_action_stop_v2ray">توقف</string>
+    <string name="toast_permission_denied">امکان دریافت مجوز وجود ندارد</string>
+    <string name="toast_permission_denied_notification">امکان دریافت مجوز ارسال اعلان وجود ندارد</string>
+    <string name="notification_action_more">برای اطلاعات بیشتر کلیک کنید</string>
+    <string name="toast_services_start">شروع خدمات</string>
+    <string name="toast_services_stop">توقف سرویس</string>
+    <string name="toast_services_success">سرویس با موفقیت شروع شد</string>
+    <string name="toast_services_failure">شروع سرویس با شکست مواجه شد</string>
 
     <!--ServerActivity-->
     <string name="title_server">فایل کانفیگ</string>
