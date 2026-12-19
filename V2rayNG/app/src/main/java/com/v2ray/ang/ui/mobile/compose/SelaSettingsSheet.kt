@@ -532,6 +532,7 @@ private fun InlineRadioItem(
 
 @Composable
 private fun ThemeGlyph(isDark: Boolean, color: Color, modifier: Modifier = Modifier) {
+    val cutoutColor = SelaThemeTokens.palette.surfaceSoft
     Canvas(modifier = modifier) {
         val c = Offset(size.width / 2f, size.height / 2f)
         val r = size.minDimension * 0.24f
@@ -547,7 +548,7 @@ private fun ThemeGlyph(isDark: Boolean, color: Color, modifier: Modifier = Modif
             val moonR = size.minDimension * 0.34f
             drawCircle(color = color, radius = moonR, center = c)
             drawCircle(
-                color = SelaThemeTokens.palette.surfaceSoft,
+                color = cutoutColor,
                 radius = moonR * 0.8f,
                 center = Offset(c.x + moonR * 0.42f, c.y - moonR * 0.22f),
             )
