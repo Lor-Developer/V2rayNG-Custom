@@ -383,13 +383,15 @@ fun SelaMainScreen(
 
             Spacer(Modifier.height(14.dp))
 
-            // Thumb-zone bottom bar
+            // Thumb-zone bottom bar (Settings + Theme toggle + Server selector)
             SelaBottomBar(
                 serverTitle = barTitle,
                 subtitle = barSubtitle,
                 pingMs = barPing,
                 pingFailedLabel = "ناموفق",
                 settingsDescription = "تنظیمات",
+                isDark = isDark,
+                onToggleTheme = { ThemeManager.setThemeMode(if (isDark) "1" else "2") },
                 onOpenSettings = { showSettingsSheet = true },
                 onOpenServers = { showServerSheet = true },
             )
@@ -445,7 +447,6 @@ fun SelaMainScreen(
         // Settings sheet
         SelaSettingsSheet(
             visible = showSettingsSheet,
-            isDark = isDark,
             routingMode = routingMode,
             selectedLanguageCode = selectedLangCode,
             languages = languageOptions,
@@ -456,7 +457,6 @@ fun SelaMainScreen(
             updateVersionName = updateVersion,
             updateProgress = updateProgress,
             onDismiss = { showSettingsSheet = false },
-            onToggleTheme = { ThemeManager.setThemeMode(if (isDark) "1" else "2") },
             onSelectRouting = { mode ->
                 routingMode = mode
                 MmkvManager.encodeSettings(
