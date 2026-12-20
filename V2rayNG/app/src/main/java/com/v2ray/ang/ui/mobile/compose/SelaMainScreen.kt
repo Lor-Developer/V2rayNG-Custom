@@ -43,6 +43,8 @@ private const val KEY_SELA_ROUTING = "sela_routing_mode"
 private const val KEY_SELA_AUTO_CONNECT = "sela_auto_connect"
 private const val KEY_SELA_AUTO_SERVER = "sela_auto_server"
 private const val RECONNECT_TOAST = "برای اعمال تغییرات، یک بار قطع و وصل کنید."
+private const val ROUTING_SAVED_TOAST = "مسیر اتصال ذخیره شد."
+private const val ROUTING_ERROR_TOAST = "ذخیره مسیر اتصال ناموفق بود."
 private const val LOCKED_DELETE_TOAST = "برای حذف این سرور، ابتدا اتصال را قطع کنید."
 private const val DUPLICATE_SERVER_TOAST = "این سرور قبلاً اضافه شده است."
 private const val UPDATE_UNSET_TOAST = "نشانی به‌روزرسانی هنوز تنظیم نشده است."
@@ -80,15 +82,17 @@ fun SelaMainScreen(
 
     var showServerSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
+    var showLanguageSheet by remember { mutableStateOf(false) }
     var showPerAppSheet by remember { mutableStateOf(false) }
     var dialError by remember { mutableStateOf(false) }
     var offlineError by remember { mutableStateOf(false) }
     var elapsedSeconds by remember { mutableLongStateOf(0L) }
 
     // Close the top-most open sheet on phone Back instead of exiting the app
-    BackHandler(enabled = showPerAppSheet || showSettingsSheet || showServerSheet) {
+    BackHandler(enabled = showPerAppSheet || showLanguageSheet || showSettingsSheet || showServerSheet) {
         when {
             showPerAppSheet -> showPerAppSheet = false
+            showLanguageSheet -> showLanguageSheet = false
             showSettingsSheet -> showSettingsSheet = false
             showServerSheet -> showServerSheet = false
         }
@@ -98,7 +102,7 @@ fun SelaMainScreen(
         mutableStateOf(MmkvManager.decodeSettingsBool(KEY_SELA_AUTO_SERVER, true))
     }
     var routingMode by remember {
-        val saved = MmkvManager.decodeSettingsString(KEY_SELA_ROUTING, "bypass")
+        val saved = MmkvManager.decodeSettingsString(KEY_SELA_ROUTING, null)
         mutableStateOf(if (saved == "global") SelaRoutingMode.GLOBAL else SelaRoutingMode.BYPASS_DOMESTIC)
     }
     var autoConnectEnabled by remember {
@@ -133,17 +137,27 @@ fun SelaMainScreen(
     var downloadedApk by remember { mutableStateOf<File?>(null) }
     var downloadJob by remember { mutableStateOf<Job?>(null) }
 
+    // Only System Default & Persian are active right now; others dimmed as coming soon
     val languageOptions = remember {
         Language.entries.map { lang ->
             SelaLanguageOption(
                 code = lang.code,
                 label = if (lang == Language.AUTO) "پیش‌فرض سیستم" else lang.nativeName,
+                enabled = lang == Language.AUTO || lang == Language.PERSIAN,
             )
         }
     }
 
     fun showToast(text: String) {
         Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+    }
+
+    // Ensure initial routing preset matches the UI label on first launch
+    LaunchedEffect(Unit) {
+        if (MmkvManager.decodeSettingsString(KEY_SELA_ROUTING, null) == null) {
+            MmkvManager.encodeSettings(KEY_SELA_ROUTING, "bypass")
+            SettingsManager.resetRoutingRulesetsFromPresets(context, RoutingType.WHITE_IRAN)
+        }
     }
 
     // Auto-remove duplicate non-complex configs right after import
@@ -202,18 +216,33 @@ fun SelaMainScreen(
         }
     }
 
-    var autoConnectAttempted by remember { mutableStateOf(false) }
-    LaunchedEffect(autoConnectEnabled, serverItems.size) {
-        if (autoConnectEnabled && !autoConnectAttempted && !isRunning && serverItems.isNotEmpty()) {
-            autoConnectAttempted = true
-            if (!hasInternetConnection(context)) {
-                offlineError = true
-                dialError = true
-            } else {
-                val best = serverItems.filter { it.pingMs > 0L }.minByOrNull { it.pingMs } ?: serverItems.first()
-                if (autoSelected) mainViewModel.updateSelectedGuid(best.guid)
-                onAction(MainAction.ToggleService)
+    // Reliable auto-connect on launch: wait for network/state to settle and retry briefly
+    var autoConnectDone by remember { mutableStateOf(false) }
+    LaunchedEffect(autoConnectEnabled, serverItems.isNotEmpty()) {
+        if (!autoConnectEnabled || autoConnectDone || isRunning || serverItems.isEmpty()) return@LaunchedEffect
+        delay(450L)
+        if (isRunning) {
+            autoConnectDone = true
+            return@LaunchedEffect
+        }
+        var hasNet = hasInternetConnection(context)
+        var attempts = 0
+        while (!hasNet && attempts < 3) {
+            delay(650L)
+            hasNet = hasInternetConnection(context)
+            attempts += 1
+        }
+        autoConnectDone = true
+        if (!hasNet) {
+            offlineError = true
+            dialError = true
+        } else if (!isRunning) {
+            val best = serverItems.filter { it.pingMs > 0L }.minByOrNull { it.pingMs } ?: serverItems.first()
+            if (autoSelected) {
+                mainViewModel.updateSelectedGuid(best.guid)
+                delay(150L)
             }
+            onAction(MainAction.ToggleService)
         }
     }
 
@@ -429,23 +458,22 @@ fun SelaMainScreen(
             onDismiss = { showSettingsSheet = false },
             onToggleTheme = { ThemeManager.setThemeMode(if (isDark) "1" else "2") },
             onSelectRouting = { mode ->
-                if (mode != routingMode) {
-                    routingMode = mode
-                    MmkvManager.encodeSettings(KEY_SELA_ROUTING, if (mode == SelaRoutingMode.GLOBAL) "global" else "bypass")
-                    val preset = if (mode == SelaRoutingMode.GLOBAL) RoutingType.GLOBAL else RoutingType.WHITE_IRAN
-                    scope.launch(Dispatchers.IO) {
-                        SettingsManager.resetRoutingRulesetsFromPresets(context, preset)
-                    }
-                    if (isRunning) showToast(RECONNECT_TOAST)
+                routingMode = mode
+                MmkvManager.encodeSettings(
+                    KEY_SELA_ROUTING,
+                    if (mode == SelaRoutingMode.GLOBAL) "global" else "bypass"
+                )
+                val preset = if (mode == SelaRoutingMode.GLOBAL) RoutingType.GLOBAL else RoutingType.WHITE_IRAN
+                val applied = SettingsManager.resetRoutingRulesetsFromPresets(context, preset)
+                if (applied == null) {
+                    showToast(ROUTING_ERROR_TOAST)
+                } else if (isRunning) {
+                    showToast(RECONNECT_TOAST)
+                } else {
+                    showToast(ROUTING_SAVED_TOAST)
                 }
             },
-            onSelectLanguage = { code ->
-                if (code != selectedLangCode) {
-                    selectedLangCode = code
-                    AppLocaleManager.setApplicationLanguage(code)
-                    context.findActivity()?.recreate()
-                }
-            },
+            onOpenLanguage = { showLanguageSheet = true },
             onOpenPerApp = {
                 draftPerAppEnabled = perAppEnabled
                 draftPerAppMode = perAppMode
@@ -467,3 +495,102 @@ fun SelaMainScreen(
                     return@SelaSettingsSheet
                 }
                 updateState = SelaUpdateState.CHECKING
+                scope.launch {
+                    val result = runCatching { UpdateCheckerManager.checkForUpdate(false) }.getOrNull()
+                    if (result == null || !result.error.isNullOrBlank()) {
+                        updateState = SelaUpdateState.ERROR
+                    } else if (result.hasUpdate && !result.downloadUrl.isNullOrBlank()) {
+                        updateVersion = result.latestVersion
+                        updateUrl = result.downloadUrl
+                        updateState = SelaUpdateState.AVAILABLE
+                    } else {
+                        updateState = SelaUpdateState.UP_TO_DATE
+                    }
+                }
+            },
+            onStartDownloadUpdate = {
+                val url = updateUrl ?: return@SelaSettingsSheet
+                updateProgress = 0f
+                updateState = SelaUpdateState.DOWNLOADING
+                downloadJob = scope.launch {
+                    try {
+                        val file = SelaApkDownloader.download(context, url) { p -> updateProgress = p }
+                        downloadedApk = file
+                        updateState = SelaUpdateState.READY_TO_INSTALL
+                    } catch (_: Exception) {
+                        updateState = SelaUpdateState.ERROR
+                    }
+                }
+            },
+            onCancelDownloadUpdate = {
+                SelaApkDownloader.cancel()
+                downloadJob?.cancel()
+                downloadJob = null
+                updateState = SelaUpdateState.AVAILABLE
+            },
+            onInstallUpdate = {
+                val file = downloadedApk ?: return@SelaSettingsSheet
+                SelaApkDownloader.installApk(context, file)
+            },
+        )
+
+        // Dedicated language sheet
+        SelaLanguageSheet(
+            visible = showLanguageSheet,
+            languages = languageOptions,
+            selectedLanguageCode = selectedLangCode,
+            onDismiss = { showLanguageSheet = false },
+            onSelectLanguage = { code ->
+                showLanguageSheet = false
+                if (code != selectedLangCode) {
+                    selectedLangCode = code
+                    AppLocaleManager.setApplicationLanguage(code)
+                    context.findActivity()?.recreate()
+                }
+            },
+        )
+
+        // Per-app proxy sheet
+        SelaPerAppSheet(
+            visible = showPerAppSheet,
+            enabled = draftPerAppEnabled,
+            mode = draftPerAppMode,
+            apps = installedApps,
+            selectedPackages = draftPerAppSelected,
+            onDismiss = { showPerAppSheet = false },
+            onToggleEnabled = { draftPerAppEnabled = it },
+            onChangeMode = { draftPerAppMode = it },
+            onToggleApp = { pkg ->
+                draftPerAppSelected = if (pkg in draftPerAppSelected) draftPerAppSelected - pkg
+                else draftPerAppSelected + pkg
+            },
+            onClearAll = { draftPerAppSelected = emptySet() },
+            onConfirm = {
+                val changed = draftPerAppEnabled != perAppEnabled ||
+                    draftPerAppMode != perAppMode ||
+                    draftPerAppSelected != perAppSelected
+                perAppEnabled = draftPerAppEnabled
+                perAppMode = draftPerAppMode
+                perAppSelected = draftPerAppSelected
+                MmkvManager.encodeSettings(AppConfig.PREF_PER_APP_PROXY, perAppEnabled)
+                MmkvManager.encodeSettings(AppConfig.PREF_BYPASS_APPS, perAppMode == SelaPerAppMode.BYPASS)
+                MmkvManager.encodeSettings(AppConfig.PREF_PER_APP_PROXY_SET, perAppSelected.toMutableSet())
+                showPerAppSheet = false
+                if (changed && isRunning) showToast(RECONNECT_TOAST)
+            },
+        )
+    }
+}
+
+private fun hasInternetConnection(context: Context): Boolean {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+    val network = cm.activeNetwork ?: return false
+    val caps = cm.getNetworkCapabilities(network) ?: return false
+    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
