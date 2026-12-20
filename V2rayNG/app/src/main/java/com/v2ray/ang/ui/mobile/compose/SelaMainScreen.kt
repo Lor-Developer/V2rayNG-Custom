@@ -3,16 +3,16 @@ package com.v2ray.ang.ui.mobile.compose
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.widget.Toast
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -78,6 +78,7 @@ fun SelaMainScreen(
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showPerAppSheet by remember { mutableStateOf(false) }
     var dialError by remember { mutableStateOf(false) }
+    var offlineError by remember { mutableStateOf(false) }
     var elapsedSeconds by remember { mutableLongStateOf(0L) }
 
     var autoSelected by remember {
@@ -131,6 +132,7 @@ fun SelaMainScreen(
     LaunchedEffect(isRunning) {
         if (isRunning) {
             dialError = false
+            offlineError = false
             elapsedSeconds = 0L
             while (true) {
                 delay(1000L)
@@ -163,9 +165,14 @@ fun SelaMainScreen(
     LaunchedEffect(autoConnectEnabled, serverItems.size) {
         if (autoConnectEnabled && !autoConnectAttempted && !isRunning && serverItems.isNotEmpty()) {
             autoConnectAttempted = true
-            val best = serverItems.filter { it.pingMs > 0L }.minByOrNull { it.pingMs } ?: serverItems.first()
-            if (autoSelected) mainViewModel.updateSelectedGuid(best.guid)
-            onAction(MainAction.ToggleService)
+            if (!hasInternetConnection(context)) {
+                offlineError = true
+                dialError = true
+            } else {
+                val best = serverItems.filter { it.pingMs > 0L }.minByOrNull { it.pingMs } ?: serverItems.first()
+                if (autoSelected) mainViewModel.updateSelectedGuid(best.guid)
+                onAction(MainAction.ToggleService)
+            }
         }
     }
 
@@ -197,8 +204,19 @@ fun SelaMainScreen(
     val dialStatusText = when (dialState) {
         SelaDialState.CONNECTED -> "متصل"
         SelaDialState.CONNECTING -> "در حال اتصال..."
-        SelaDialState.ERROR -> if (allUnreachable) "همه‌ی سرورها پاسخ نمی‌دهند" else "اتصال برقرار نشد"
+        SelaDialState.ERROR -> when {
+            offlineError -> "اینترنت قطع است"
+            allUnreachable -> "همه‌ی سرورها پاسخ نمی‌دهند"
+            else -> "اتصال برقرار نشد"
+        }
         SelaDialState.READY -> "آماده اتصال"
+    }
+
+    val dialButtonLabel = when (dialState) {
+        SelaDialState.CONNECTED -> "قطع اتصال"
+        SelaDialState.CONNECTING -> "لغو"
+        SelaDialState.ERROR -> "تلاش مجدد"
+        SelaDialState.READY -> "اتصال"
     }
 
     val perAppSummary = when {
@@ -216,10 +234,17 @@ fun SelaMainScreen(
             showServerSheet = true
             return
         }
-        if (allUnreachable) {
+        if (!hasInternetConnection(context)) {
+            offlineError = true
             dialError = true
             return
         }
+        if (allUnreachable) {
+            offlineError = false
+            dialError = true
+            return
+        }
+        offlineError = false
         dialError = false
         if (autoSelected) {
             val fastest = serverItems.filter { it.pingMs > 0L }.minByOrNull { it.pingMs } ?: serverItems.first()
@@ -241,23 +266,6 @@ fun SelaMainScreen(
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Minimal brand header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                SelaLogo(containerSize = 36.dp, cornerRadius = 11.dp)
-                Text(
-                    text = "Sela",
-                    color = palette.textPrimary,
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-
-            Spacer(Modifier.height(14.dp))
-
             // Responsive ad banner slot
             SelaAdBannerSlot(
                 adLabel = "تبلیغات",
@@ -279,30 +287,35 @@ fun SelaMainScreen(
                 state = dialState,
                 elapsedSeconds = elapsedSeconds,
                 statusText = dialStatusText,
-                buttonLabel = if (isRunning) "قطع اتصال" else "اتصال",
+                buttonLabel = dialButtonLabel,
                 onToggle = {
                     if (isRunning) onAction(MainAction.ToggleService) else startConnection()
                 },
                 errorHint = if (dialError) {
-                    if (allUnreachable) "اینترنت را بررسی کنید، دکمه به‌روزرسانی را بزنید یا سرور جدید اضافه کنید."
-                    else "سرور انتخاب‌شده پاسخ نداد."
+                    when {
+                        offlineError -> "اتصال اینترنت برقرار نیست؛ اینترنت را بررسی کنید."
+                        allUnreachable -> "اینترنت را بررسی کنید، دکمه به‌روزرسانی را بزنید یا سرور جدید اضافه کنید."
+                        else -> "سرور انتخاب‌شده پاسخ نداد."
+                    }
                 } else null,
-                errorActionLabel = if (dialError) {
+                errorActionLabel = if (dialError && !offlineError) {
                     if (allUnreachable) "به‌روزرسانی" else "استفاده از سریع‌ترین سرور"
                 } else null,
-                onErrorAction = {
-                    if (allUnreachable) {
-                        dialError = false
-                        onAction(MainAction.UpdateSubscriptions)
-                    } else {
-                        autoSelected = true
-                        MmkvManager.encodeSettings(KEY_SELA_AUTO_SERVER, true)
-                        startConnection()
+                onErrorAction = if (dialError && !offlineError) {
+                    {
+                        if (allUnreachable) {
+                            dialError = false
+                            onAction(MainAction.UpdateSubscriptions)
+                        } else {
+                            autoSelected = true
+                            MmkvManager.encodeSettings(KEY_SELA_AUTO_SERVER, true)
+                            startConnection()
+                        }
                     }
-                },
+                } else null,
             )
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(14.dp))
 
             // Thumb-zone bottom bar
             SelaBottomBar(
@@ -331,6 +344,7 @@ fun SelaMainScreen(
                 autoSelected = true
                 MmkvManager.encodeSettings(KEY_SELA_AUTO_SERVER, true)
                 dialError = false
+                offlineError = false
                 showServerSheet = false
                 if (!allUnreachable && serverItems.isNotEmpty()) {
                     val fastest = serverItems.filter { it.pingMs > 0L }.minByOrNull { it.pingMs } ?: serverItems.first()
@@ -341,9 +355,17 @@ fun SelaMainScreen(
                 autoSelected = false
                 MmkvManager.encodeSettings(KEY_SELA_AUTO_SERVER, false)
                 dialError = false
+                offlineError = false
                 showServerSheet = false
                 onAction(MainAction.SelectServer(item.guid))
-                if (!isRunning) onAction(MainAction.ToggleService)
+                if (!isRunning) {
+                    if (hasInternetConnection(context)) {
+                        onAction(MainAction.ToggleService)
+                    } else {
+                        offlineError = true
+                        dialError = true
+                    }
+                }
             },
             onDeleteServer = { item -> onAction(MainAction.RemoveServer(item.guid)) },
             onLockedDeleteAttempt = { showToast(LOCKED_DELETE_TOAST) },
@@ -477,6 +499,13 @@ fun SelaMainScreen(
             },
         )
     }
+}
+
+private fun hasInternetConnection(context: Context): Boolean {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+    val network = cm.activeNetwork ?: return false
+    val caps = cm.getNetworkCapabilities(network) ?: return false
+    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
