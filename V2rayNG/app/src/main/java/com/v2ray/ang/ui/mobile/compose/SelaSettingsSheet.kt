@@ -4,10 +4,12 @@ import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.*
@@ -42,14 +44,19 @@ enum class SelaUpdateState {
 data class SelaLanguageOption(
     val code: String,
     val label: String,
+    val enabled: Boolean = true,
 )
 
 data class SelaSettingsSheetLabels(
+    val themeTitle: String = "حالت شب و روز",
+    val themeDark: String = "پوسته تاریک",
+    val themeLight: String = "پوسته روشن",
     val routingTitle: String = "مسیر اتصال",
     val routingForeignOnly: String = "سایت‌های خارجی",
     val routingAllSites: String = "همه سایت‌ها",
     val routingExpandedHint: String = "ترافیک سایت‌های داخلی بدون وی‌پی‌ان عبور می‌کند.",
     val languageTitle: String = "زبان برنامه",
+    val languageComingSoon: String = "به‌زودی",
     val perAppTitle: String = "تفکیک برنامه‌ها",
     val supportTitle: String = "پشتیبانی و کانال ما",
     val supportSubtitle: String = "تلگرام پشتیبانی و اطلاعیه‌ها",
@@ -84,7 +91,7 @@ fun SelaSettingsSheet(
     onDismiss: () -> Unit,
     onToggleTheme: () -> Unit,
     onSelectRouting: (SelaRoutingMode) -> Unit,
-    onSelectLanguage: (String) -> Unit,
+    onOpenLanguage: () -> Unit,
     onOpenPerApp: () -> Unit,
     onOpenSupport: () -> Unit,
     onToggleAutoConnect: (Boolean) -> Unit,
@@ -102,7 +109,6 @@ fun SelaSettingsSheet(
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
     var routingExpanded by remember { mutableStateOf(false) }
-    var languageExpanded by remember { mutableStateOf(false) }
 
     val routingSubtitle = when (routingMode) {
         SelaRoutingMode.BYPASS_DOMESTIC -> labels.routingForeignOnly
@@ -145,26 +151,15 @@ fun SelaSettingsSheet(
                 color = p.surfaceSheet,
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Compact header: theme toggle on start, drag handle centered
+                    // Minimal drag handle only (no wasted top bar)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                            .padding(top = 10.dp, bottom = 6.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Box(
                             modifier = Modifier
-                                .align(Alignment.CenterStart)
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(p.surfaceSoft)
-                                .clickable(onClick = onToggleTheme),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            ThemeGlyph(isDark = isDark, color = p.primary, modifier = Modifier.size(17.dp))
-                        }
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.Center)
                                 .width(38.dp)
                                 .height(4.dp)
                                 .clip(CircleShape)
@@ -172,16 +167,64 @@ fun SelaSettingsSheet(
                         )
                     }
 
-                    HorizontalDivider(thickness = 1.dp, color = p.divider)
-
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .verticalScroll(scrollState)
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
                         ) {
-                            // 1. Routing mode
+                            // 1. Theme toggle row (compact inside list)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable(onClick = onToggleTheme)
+                                    .padding(vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(p.surfaceSoft),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    ThemeGlyph(isDark = isDark, color = p.primary, modifier = Modifier.size(18.dp))
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = labels.themeTitle,
+                                        color = p.textPrimary,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = if (isDark) labels.themeDark else labels.themeLight,
+                                        color = p.textSecondary,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                    )
+                                }
+                                Switch(
+                                    checked = isDark,
+                                    onCheckedChange = { onToggleTheme() },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color.White,
+                                        checkedTrackColor = p.primary,
+                                        uncheckedThumbColor = Color.White,
+                                        uncheckedTrackColor = p.switchOff,
+                                        uncheckedBorderColor = Color.Transparent,
+                                    ),
+                                )
+                            }
+                            HorizontalDivider(thickness = 1.dp, color = p.divider)
+
+                            // 2. Routing mode
                             SettingsRow(
                                 iconRes = R.drawable.ic_routing_24dp,
                                 title = labels.routingTitle,
@@ -208,12 +251,18 @@ fun SelaSettingsSheet(
                                     InlineRadioItem(
                                         label = labels.routingForeignOnly,
                                         selected = routingMode == SelaRoutingMode.BYPASS_DOMESTIC,
-                                        onClick = { onSelectRouting(SelaRoutingMode.BYPASS_DOMESTIC) },
+                                        onClick = {
+                                            routingExpanded = false
+                                            onSelectRouting(SelaRoutingMode.BYPASS_DOMESTIC)
+                                        },
                                     )
                                     InlineRadioItem(
                                         label = labels.routingAllSites,
                                         selected = routingMode == SelaRoutingMode.GLOBAL,
-                                        onClick = { onSelectRouting(SelaRoutingMode.GLOBAL) },
+                                        onClick = {
+                                            routingExpanded = false
+                                            onSelectRouting(SelaRoutingMode.GLOBAL)
+                                        },
                                     )
                                     Text(
                                         text = labels.routingExpandedHint,
@@ -225,7 +274,7 @@ fun SelaSettingsSheet(
                             }
                             HorizontalDivider(thickness = 1.dp, color = p.divider)
 
-                            // 2. Language
+                            // 3. Language (opens clean dedicated sheet)
                             SettingsRow(
                                 iconRes = R.drawable.ic_translate_24dp,
                                 title = labels.languageTitle,
@@ -237,30 +286,14 @@ fun SelaSettingsSheet(
                                         tint = p.textSecondary,
                                         modifier = Modifier
                                             .size(20.dp)
-                                            .rotate(if (languageExpanded) 180f else 0f),
+                                            .rotate(if (isRtl) 90f else -90f),
                                     )
                                 },
-                                onClick = { languageExpanded = !languageExpanded },
+                                onClick = onOpenLanguage,
                             )
-                            AnimatedVisibility(visible = languageExpanded) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(start = 48.dp, bottom = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    languages.forEach { lang ->
-                                        InlineRadioItem(
-                                            label = lang.label,
-                                            selected = lang.code == selectedLanguageCode,
-                                            onClick = { onSelectLanguage(lang.code) },
-                                        )
-                                    }
-                                }
-                            }
                             HorizontalDivider(thickness = 1.dp, color = p.divider)
 
-                            // 3. Per-app proxy
+                            // 4. Per-app proxy
                             SettingsRow(
                                 iconRes = R.drawable.ic_per_apps_24dp,
                                 title = labels.perAppTitle,
@@ -279,7 +312,7 @@ fun SelaSettingsSheet(
                             )
                             HorizontalDivider(thickness = 1.dp, color = p.divider)
 
-                            // 4. Support & channel
+                            // 5. Support & channel
                             SettingsRow(
                                 iconRes = R.drawable.ic_telegram_24dp,
                                 title = labels.supportTitle,
@@ -298,7 +331,7 @@ fun SelaSettingsSheet(
                             )
                             HorizontalDivider(thickness = 1.dp, color = p.divider)
 
-                            // 5. Auto-connect on launch
+                            // 6. Auto-connect on launch
                             SettingsRow(
                                 iconRes = R.drawable.ic_play_24dp,
                                 title = labels.autoConnectTitle,
@@ -321,7 +354,7 @@ fun SelaSettingsSheet(
                             )
                             HorizontalDivider(thickness = 1.dp, color = p.divider)
 
-                            // 6. Check for updates (entire row clickable)
+                            // 7. Check for updates (entire row clickable)
                             SettingsRow(
                                 iconRes = R.drawable.ic_check_update_24dp,
                                 title = labels.checkUpdateTitle,
@@ -417,6 +450,119 @@ fun SelaSettingsSheet(
                                     tint = p.textSecondary,
                                     modifier = Modifier.size(18.dp),
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SelaLanguageSheet(
+    visible: Boolean,
+    languages: List<SelaLanguageOption>,
+    selectedLanguageCode: String,
+    title: String = "زبان برنامه",
+    comingSoonLabel: String = "به‌زودی",
+    onDismiss: () -> Unit,
+    onSelectLanguage: (String) -> Unit,
+) {
+    val p = SelaThemeTokens.palette
+    val screenH = LocalConfiguration.current.screenHeightDp
+    val sheetHeight = (screenH * 0.62f).dp.coerceIn(360.dp, 500.dp)
+
+    AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(p.scrim)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(sheetHeight)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                color = p.surfaceSheet,
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp, bottom = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(38.dp)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(p.border),
+                        )
+                    }
+                    Text(
+                        text = title,
+                        color = p.textPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    )
+                    HorizontalDivider(thickness = 1.dp, color = p.divider)
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(languages, key = { it.code }) { lang ->
+                            val selected = lang.code == selectedLanguageCode
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (selected && lang.enabled) p.primaryTint else p.surfaceSoft)
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (selected && lang.enabled) p.primary else Color.Transparent,
+                                        shape = RoundedCornerShape(14.dp),
+                                    )
+                                    .alpha(if (lang.enabled) 1f else 0.45f)
+                                    .clickable(enabled = lang.enabled) { onSelectLanguage(lang.code) }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = lang.label,
+                                    color = p.textPrimary,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (!lang.enabled) {
+                                    Text(
+                                        text = comingSoonLabel,
+                                        color = p.textSecondary,
+                                        fontSize = 11.sp,
+                                    )
+                                } else if (selected) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_action_done),
+                                        contentDescription = null,
+                                        tint = p.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
                             }
                         }
                     }
