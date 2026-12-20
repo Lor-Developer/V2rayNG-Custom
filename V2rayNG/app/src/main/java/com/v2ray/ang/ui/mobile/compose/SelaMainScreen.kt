@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -18,6 +19,7 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.BuildConfig
+import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.Language
 import com.v2ray.ang.enums.RoutingType
 import com.v2ray.ang.handler.AppLocaleManager
@@ -42,6 +44,7 @@ private const val KEY_SELA_AUTO_CONNECT = "sela_auto_connect"
 private const val KEY_SELA_AUTO_SERVER = "sela_auto_server"
 private const val RECONNECT_TOAST = "برای اعمال تغییرات، یک بار قطع و وصل کنید."
 private const val LOCKED_DELETE_TOAST = "برای حذف این سرور، ابتدا اتصال را قطع کنید."
+private const val DUPLICATE_SERVER_TOAST = "این سرور قبلاً اضافه شده است."
 private const val UPDATE_UNSET_TOAST = "نشانی به‌روزرسانی هنوز تنظیم نشده است."
 
 @Composable
@@ -65,7 +68,8 @@ fun SelaMainScreen(
                 guid = cache.guid,
                 title = cache.profile.remarks.ifBlank { cache.profile.server.orEmpty().ifBlank { "Server" } },
                 pingMs = cache.testDelayMillis,
-                isDeletable = cache.profile.subscriptionId.isEmpty(),
+                isDeletable = cache.profile.subscriptionId.isEmpty() ||
+                    cache.profile.subscriptionId == AppConfig.DEFAULT_SUBSCRIPTION_ID,
             )
         }
     }
@@ -80,6 +84,15 @@ fun SelaMainScreen(
     var dialError by remember { mutableStateOf(false) }
     var offlineError by remember { mutableStateOf(false) }
     var elapsedSeconds by remember { mutableLongStateOf(0L) }
+
+    // Close the top-most open sheet on phone Back instead of exiting the app
+    BackHandler(enabled = showPerAppSheet || showSettingsSheet || showServerSheet) {
+        when {
+            showPerAppSheet -> showPerAppSheet = false
+            showSettingsSheet -> showSettingsSheet = false
+            showServerSheet -> showServerSheet = false
+        }
+    }
 
     var autoSelected by remember {
         mutableStateOf(MmkvManager.decodeSettingsBool(KEY_SELA_AUTO_SERVER, true))
@@ -126,6 +139,34 @@ fun SelaMainScreen(
                 code = lang.code,
                 label = if (lang == Language.AUTO) "پیش‌فرض سیستم" else lang.nativeName,
             )
+        }
+    }
+
+    fun showToast(text: String) {
+        Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+    }
+
+    // Auto-remove duplicate non-complex configs right after import
+    var handledDupCount by remember { mutableIntStateOf(0) }
+    LaunchedEffect(rawServers) {
+        val seen = HashSet<ProfileItem>()
+        val duplicates = mutableListOf<String>()
+        rawServers
+            .sortedByDescending { it.guid == uiState.selectedGuid }
+            .forEach { cache ->
+                if (!cache.profile.configType.isComplexType()) {
+                    val identity = cache.profile.duplicateIdentity()
+                    if (!seen.add(identity)) duplicates += cache.guid
+                }
+            }
+        if (duplicates.isNotEmpty()) {
+            duplicates.forEach { guid -> onAction(MainAction.RemoveServer(guid)) }
+            if (handledDupCount == 0) {
+                showToast(DUPLICATE_SERVER_TOAST)
+            }
+            handledDupCount = duplicates.size
+        } else {
+            handledDupCount = 0
         }
     }
 
@@ -223,10 +264,6 @@ fun SelaMainScreen(
         !perAppEnabled -> "غیرفعال"
         perAppMode == SelaPerAppMode.BYPASS -> "عبور مستقیم (${perAppSelected.size})"
         else -> "فقط انتخاب‌شده‌ها (${perAppSelected.size})"
-    }
-
-    fun showToast(text: String) {
-        Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
     }
 
     fun startConnection() {
@@ -373,7 +410,7 @@ fun SelaMainScreen(
             onAddClipboard = { onAction(MainAction.ImportClipboard) },
             onAddFile = { onAction(MainAction.ImportConfigLocal) },
             onRefresh = { onAction(MainAction.UpdateSubscriptions) },
-            onTestPing = { onAction(MainAction.TestRealAllServers) },
+            onTestPing = { onAction(MainAction.TestAllServers) },
         )
 
         // Settings sheet
@@ -430,86 +467,3 @@ fun SelaMainScreen(
                     return@SelaSettingsSheet
                 }
                 updateState = SelaUpdateState.CHECKING
-                scope.launch {
-                    val result = runCatching { UpdateCheckerManager.checkForUpdate(false) }.getOrNull()
-                    if (result == null || !result.error.isNullOrBlank()) {
-                        updateState = SelaUpdateState.ERROR
-                    } else if (result.hasUpdate && !result.downloadUrl.isNullOrBlank()) {
-                        updateVersion = result.latestVersion
-                        updateUrl = result.downloadUrl
-                        updateState = SelaUpdateState.AVAILABLE
-                    } else {
-                        updateState = SelaUpdateState.UP_TO_DATE
-                    }
-                }
-            },
-            onStartDownloadUpdate = {
-                val url = updateUrl ?: return@SelaSettingsSheet
-                updateProgress = 0f
-                updateState = SelaUpdateState.DOWNLOADING
-                downloadJob = scope.launch {
-                    try {
-                        val file = SelaApkDownloader.download(context, url) { p -> updateProgress = p }
-                        downloadedApk = file
-                        updateState = SelaUpdateState.READY_TO_INSTALL
-                    } catch (_: Exception) {
-                        updateState = SelaUpdateState.ERROR
-                    }
-                }
-            },
-            onCancelDownloadUpdate = {
-                SelaApkDownloader.cancel()
-                downloadJob?.cancel()
-                downloadJob = null
-                updateState = SelaUpdateState.AVAILABLE
-            },
-            onInstallUpdate = {
-                val file = downloadedApk ?: return@SelaSettingsSheet
-                SelaApkDownloader.installApk(context, file)
-            },
-        )
-
-        // Per-app proxy sheet
-        SelaPerAppSheet(
-            visible = showPerAppSheet,
-            enabled = draftPerAppEnabled,
-            mode = draftPerAppMode,
-            apps = installedApps,
-            selectedPackages = draftPerAppSelected,
-            onDismiss = { showPerAppSheet = false },
-            onToggleEnabled = { draftPerAppEnabled = it },
-            onChangeMode = { draftPerAppMode = it },
-            onToggleApp = { pkg ->
-                draftPerAppSelected = if (pkg in draftPerAppSelected) draftPerAppSelected - pkg
-                else draftPerAppSelected + pkg
-            },
-            onClearAll = { draftPerAppSelected = emptySet() },
-            onConfirm = {
-                val changed = draftPerAppEnabled != perAppEnabled ||
-                    draftPerAppMode != perAppMode ||
-                    draftPerAppSelected != perAppSelected
-                perAppEnabled = draftPerAppEnabled
-                perAppMode = draftPerAppMode
-                perAppSelected = draftPerAppSelected
-                MmkvManager.encodeSettings(AppConfig.PREF_PER_APP_PROXY, perAppEnabled)
-                MmkvManager.encodeSettings(AppConfig.PREF_BYPASS_APPS, perAppMode == SelaPerAppMode.BYPASS)
-                MmkvManager.encodeSettings(AppConfig.PREF_PER_APP_PROXY_SET, perAppSelected.toMutableSet())
-                showPerAppSheet = false
-                if (changed && isRunning) showToast(RECONNECT_TOAST)
-            },
-        )
-    }
-}
-
-private fun hasInternetConnection(context: Context): Boolean {
-    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
-    val network = cm.activeNetwork ?: return false
-    val caps = cm.getNetworkCapabilities(network) ?: return false
-    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-}
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
-}
