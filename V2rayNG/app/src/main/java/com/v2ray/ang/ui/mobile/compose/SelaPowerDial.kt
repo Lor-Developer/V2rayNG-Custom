@@ -240,4 +240,96 @@ fun SelaPowerDial(
                     color = palette.error,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
-                    text
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                )
+            }
+            if (failed && !errorActionLabel.isNullOrBlank() && onErrorAction != null) {
+                Text(
+                    text = errorActionLabel,
+                    color = palette.primary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.surfaceSoft)
+                        .border(1.dp, palette.primary.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
+                        .clickable(onClick = onErrorAction)
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                )
+            }
+        }
+    }
+}
+
+private fun formatDialDuration(totalSeconds: Long): String {
+    val safe = totalSeconds.coerceAtLeast(0L)
+    val h = (safe / 3600L).toString().padStart(2, '0')
+    val m = ((safe % 3600L) / 60L).toString().padStart(2, '0')
+    val s = (safe % 60L).toString().padStart(2, '0')
+    return "$h:$m:$s"
+}
+
+@Composable
+private fun PowerGlyph(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val strokeW = size.minDimension * 0.11f
+        val r = size.minDimension * 0.36f
+        val c = Offset(size.width / 2f, size.height / 2f + size.minDimension * 0.04f)
+        drawArc(
+            color = color,
+            startAngle = -52f,
+            sweepAngle = 284f,
+            useCenter = false,
+            topLeft = Offset(c.x - r, c.y - r),
+            size = Size(r * 2f, r * 2f),
+            style = Stroke(width = strokeW, cap = StrokeCap.Round),
+        )
+        drawLine(
+            color = color,
+            start = Offset(c.x, c.y - r * 1.1f),
+            end = Offset(c.x, c.y - r * 0.12f),
+            strokeWidth = strokeW,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+@Composable
+private fun RetryGlyph(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val strokeW = size.minDimension * 0.105f
+        val r = size.minDimension * 0.34f
+        val c = Offset(size.width / 2f, size.height / 2f)
+        drawArc(
+            color = color,
+            startAngle = 35f,
+            sweepAngle = 285f,
+            useCenter = false,
+            topLeft = Offset(c.x - r, c.y - r),
+            size = Size(r * 2f, r * 2f),
+            style = Stroke(width = strokeW, cap = StrokeCap.Round),
+        )
+        val endRad = Math.toRadians(-40.0)
+        val tip = Offset(
+            x = c.x + (r * kotlin.math.cos(endRad)).toFloat(),
+            y = c.y + (r * kotlin.math.sin(endRad)).toFloat(),
+        )
+        val wing = r * 0.44f
+        drawLine(
+            color = color,
+            start = tip,
+            end = Offset(tip.x - wing * 0.96f, tip.y - wing * 0.24f),
+            strokeWidth = strokeW,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = color,
+            start = tip,
+            end = Offset(tip.x - wing * 0.08f, tip.y - wing * 0.98f),
+            strokeWidth = strokeW,
+            cap = StrokeCap.Round,
+        )
+    }
+}
