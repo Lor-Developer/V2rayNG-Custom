@@ -68,23 +68,22 @@ fun SelaPowerDial(
     )
 
     val ringColor = when {
-        connected -> palette.success
+        connected -> palette.primary
         connecting -> palette.primary
         failed -> palette.error
-        else -> palette.primary.copy(alpha = 0.25f)
+        else -> palette.primary.copy(alpha = 0.24f)
     }
 
     val coreBg = when {
-        connected -> palette.success
-        failed -> palette.errorBg
+        connected -> palette.primary
         else -> palette.surface
     }
 
     val coreBorder = when {
-        connected -> palette.success
-        connecting -> palette.primary
-        failed -> palette.errorBorder
-        else -> palette.border
+        connected -> Color(0xFF3D6BFF)
+        connecting -> palette.primary.copy(alpha = 0.8f)
+        failed -> palette.error
+        else -> palette.primary
     }
 
     val glyphColor = when {
@@ -93,13 +92,49 @@ fun SelaPowerDial(
         else -> palette.primary
     }
 
+    val statusColor = when {
+        connected -> palette.success
+        failed -> palette.error
+        else -> palette.textPrimary
+    }
+
     Column(
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // Status dot + label ABOVE the power dial
+        Row(
+            modifier = Modifier.heightIn(min = 24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (connected || connecting || failed) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(
+                            when {
+                                connected -> palette.success
+                                failed -> palette.error
+                                else -> palette.primary
+                            }
+                        ),
+                )
+            }
+            Text(
+                text = statusText,
+                color = statusColor,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            )
+        }
+
+        // Concentric power dial
         Box(
-            modifier = Modifier.size(188.dp),
+            modifier = Modifier.size(216.dp),
             contentAlignment = Alignment.Center,
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -109,21 +144,21 @@ fun SelaPowerDial(
                 if (connected) {
                     val r1 = baseRadius + pulse * (size.minDimension * 0.13f)
                     drawCircle(
-                        color = palette.success.copy(alpha = (1f - pulse) * 0.28f),
+                        color = palette.primary.copy(alpha = (1f - pulse) * 0.24f),
                         radius = r1,
                         center = center,
                     )
                     val p2 = (pulse + 0.5f) % 1f
                     val r2 = baseRadius + p2 * (size.minDimension * 0.13f)
                     drawCircle(
-                        color = palette.success.copy(alpha = (1f - p2) * 0.22f),
+                        color = palette.primary.copy(alpha = (1f - p2) * 0.18f),
                         radius = r2,
                         center = center,
                     )
                 }
 
                 drawCircle(
-                    color = ringColor.copy(alpha = if (connected) 0.25f else 0.16f),
+                    color = ringColor.copy(alpha = if (connected) 0.28f else 0.18f),
                     radius = baseRadius + 10.dp.toPx(),
                     center = center,
                     style = Stroke(width = 2.dp.toPx()),
@@ -143,9 +178,9 @@ fun SelaPowerDial(
                 }
             }
 
-            Box(
+            Column(
                 modifier = Modifier
-                    .size(132.dp)
+                    .size(148.dp)
                     .shadow(
                         elevation = if (connected) 14.dp else 8.dp,
                         shape = CircleShape,
@@ -154,130 +189,55 @@ fun SelaPowerDial(
                     )
                     .clip(CircleShape)
                     .background(coreBg)
-                    .border(2.dp, coreBorder, CircleShape)
+                    .border(3.5.dp, coreBorder, CircleShape)
                     .semantics { contentDescription = buttonLabel }
                     .clickable(onClick = onToggle),
-                contentAlignment = Alignment.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
             ) {
                 if (failed) {
-                    RetryGlyph(color = glyphColor, modifier = Modifier.size(46.dp))
+                    RetryGlyph(color = glyphColor, modifier = Modifier.size(40.dp))
                 } else {
-                    PowerGlyph(color = glyphColor, modifier = Modifier.size(48.dp))
+                    PowerGlyph(color = glyphColor, modifier = Modifier.size(42.dp))
                 }
+                Text(
+                    text = buttonLabel,
+                    color = glyphColor,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
             }
         }
 
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
+        // Steady LTR tabular duration timer BELOW the dial
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Text(
-                text = statusText,
+                text = formatDialDuration(elapsedSeconds),
                 color = when {
-                    connected -> palette.success
-                    failed -> palette.error
-                    else -> palette.textPrimary
+                    connected -> palette.textPrimary
+                    failed -> palette.error.copy(alpha = 0.85f)
+                    else -> palette.textSecondary
                 },
-                fontSize = 18.sp,
+                fontSize = 27.sp,
                 fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
+                style = TextStyle(fontFeatureSettings = "tnum"),
             )
+        }
 
-            if (connected) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Text(
-                        text = formatDialDuration(elapsedSeconds),
-                        color = palette.textSecondary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        style = TextStyle(fontFeatureSettings = "tnum"),
-                    )
-                }
-            }
-
+        // Steady-height context area under timer
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             if (failed && !errorHint.isNullOrBlank()) {
                 Text(
                     text = errorHint,
-                    color = palette.textSecondary,
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 24.dp),
-                )
-            }
-
-            if (failed && !errorActionLabel.isNullOrBlank() && onErrorAction != null) {
-                Spacer(Modifier.height(4.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(palette.primaryTint)
-                        .border(1.dp, palette.primary.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
-                        .clickable(onClick = onErrorAction)
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                ) {
-                    Text(
-                        text = errorActionLabel,
-                        color = palette.primary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
-        }
-    }
-}
-
-private fun formatDialDuration(seconds: Long): String {
-    val safe = seconds.coerceAtLeast(0L)
-    val h = safe / 3600L
-    val m = (safe % 3600L) / 60L
-    val s = safe % 60L
-    return if (h > 0L) "%02d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
-}
-
-@Composable
-private fun PowerGlyph(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val stroke = Stroke(width = size.minDimension * 0.11f, cap = StrokeCap.Round)
-        val pad = size.minDimension * 0.12f
-        val arcSize = size.minDimension - pad * 2f
-        drawArc(
-            color = color,
-            startAngle = -52f,
-            sweepAngle = 284f,
-            useCenter = false,
-            topLeft = Offset(pad, pad),
-            size = Size(arcSize, arcSize),
-            style = stroke,
-        )
-        drawLine(
-            color = color,
-            start = Offset(size.width / 2f, size.height * 0.08f),
-            end = Offset(size.width / 2f, size.height * 0.44f),
-            strokeWidth = stroke.width,
-            cap = StrokeCap.Round,
-        )
-    }
-}
-
-@Composable
-private fun RetryGlyph(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val stroke = Stroke(width = size.minDimension * 0.11f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        val pad = size.minDimension * 0.16f
-        val arcSize = size.minDimension - pad * 2f
-        drawArc(
-            color = color,
-            startAngle = 35f,
-            sweepAngle = 290f,
-            useCenter = false,
-            topLeft = Offset(pad, pad),
-            size = Size(arcSize, arcSize),
-            style = stroke,
-        )
-        val tipX = size.width * 0.84f
-        val tipY = size.height * 0.34f
-        drawLine(color, Offset(tipX, tipY), Offset(tipX - size.width * 0.18f, tipY - size.height * 0.02f), stroke.width, StrokeCap.Round)
-        drawLine(color, Offset(tipX, tipY), Offset(tipX - size.width * 0.01f, tipY - size.height * 0.18f), stroke.width, StrokeCap.Round)
-    }
-}
+                    color = palette.error,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    text
