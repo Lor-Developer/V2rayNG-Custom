@@ -15,6 +15,7 @@ import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -44,6 +45,7 @@ data class SelaServerSheetLabels(
     val allFailedTitle: String = "همه‌ی سرورها پاسخ نمی‌دهند",
     val allFailedHint: String = "اینترنت را بررسی کنید، دکمه به‌روزرسانی را بزنید یا سرور جدید اضافه کنید.",
     val pingTimeout: String = "ناموفق",
+    val pingUntested: String = "تست نشده",
 )
 
 @Composable
@@ -100,31 +102,20 @@ fun SelaServerSheet(
                 color = p.surfaceSheet,
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Header: drag handle + close button only
+                    // Compact drag handle only (tap outside or phone Back closes sheet)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                            .padding(top = 10.dp, bottom = 10.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Box(
                             modifier = Modifier
-                                .align(Alignment.Center)
-                                .width(36.dp)
+                                .width(38.dp)
                                 .height(4.dp)
                                 .clip(CircleShape)
                                 .background(p.border),
                         )
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(p.surfaceSoft)
-                                .clickable(onClick = onDismiss),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CloseGlyph(color = p.textSecondary, modifier = Modifier.size(16.dp))
-                        }
                     }
 
                     // Always-pinned toolbar
@@ -321,11 +312,16 @@ fun SelaServerSheet(
                                     val isSelected = !autoSelected && selectedServerId == server.guid
                                     val isLocked = inUseServerId == server.guid
                                     val pingColor = when {
-                                        server.pingMs in 1..50 -> p.success
-                                        server.pingMs in 51..85 -> p.warning
+                                        server.pingMs == 0L -> p.textSecondary
+                                        server.pingMs in 1..250 -> p.success
+                                        server.pingMs in 251..600 -> p.warning
                                         else -> p.error
                                     }
-                                    val pingLabel = if (server.pingMs > 0) "${server.pingMs} ms" else labels.pingTimeout
+                                    val pingLabel = when {
+                                        server.pingMs > 0L -> "${server.pingMs} ms"
+                                        server.pingMs == 0L -> labels.pingUntested
+                                        else -> labels.pingTimeout
+                                    }
 
                                     Row(
                                         modifier = Modifier
@@ -360,19 +356,22 @@ fun SelaServerSheet(
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
-                                            Text(
-                                                text = pingLabel,
-                                                color = pingColor,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Medium,
-                                            )
+                                            CompositionLocalProvider(LocalLayoutDirection provides if (server.pingMs > 0L) LayoutDirection.Ltr else LocalLayoutDirection.current) {
+                                                Text(
+                                                    text = pingLabel,
+                                                    color = pingColor,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                )
+                                            }
                                         }
                                         if (server.isDeletable) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(32.dp)
-                                                    .clip(CircleShape)
-                                                    .alpha(if (isLocked) 0.38f else 1f)
+                                                    .size(34.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(p.error.copy(alpha = if (isLocked) 0.05f else 0.12f))
+                                                    .alpha(if (isLocked) 0.45f else 1f)
                                                     .clickable {
                                                         if (isLocked) onLockedDeleteAttempt()
                                                         else onDeleteServer(server)
@@ -381,14 +380,14 @@ fun SelaServerSheet(
                                             ) {
                                                 Icon(
                                                     painter = painterResource(R.drawable.ic_delete_24dp),
-                                                    contentDescription = null,
+                                                    contentDescription = "حذف",
                                                     tint = p.error,
                                                     modifier = Modifier.size(18.dp),
                                                 )
                                             }
                                         }
                                         if (isSelected) {
-                                            Spacer(Modifier.width(4.dp))
+                                            Spacer(Modifier.width(6.dp))
                                             Icon(
                                                 painter = painterResource(R.drawable.ic_action_done),
                                                 contentDescription = null,
@@ -471,16 +470,6 @@ private fun ToolbarChip(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-    }
-}
-
-@Composable
-private fun CloseGlyph(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val stroke = Stroke(width = size.minDimension * 0.14f, cap = StrokeCap.Round)
-        val pad = size.minDimension * 0.18f
-        drawLine(color, Offset(pad, pad), Offset(size.width - pad, size.height - pad), strokeWidth = stroke.width, cap = stroke.cap)
-        drawLine(color, Offset(size.width - pad, pad), Offset(pad, size.height - pad), strokeWidth = stroke.width, cap = stroke.cap)
     }
 }
 
