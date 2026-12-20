@@ -22,6 +22,7 @@ import com.v2ray.ang.BuildConfig
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.Language
 import com.v2ray.ang.enums.RoutingType
+import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.handler.AppLocaleManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
