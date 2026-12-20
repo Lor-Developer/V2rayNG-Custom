@@ -145,7 +145,7 @@ fun SelaSettingsSheet(
                 color = p.surfaceSheet,
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Header: theme toggle on start, handle centered, close on end
+                    // Compact header: theme toggle on start, drag handle centered
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -165,22 +165,11 @@ fun SelaSettingsSheet(
                         Box(
                             modifier = Modifier
                                 .align(Alignment.Center)
-                                .width(36.dp)
+                                .width(38.dp)
                                 .height(4.dp)
                                 .clip(CircleShape)
                                 .background(p.border),
                         )
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(p.surfaceSoft)
-                                .clickable(onClick = onDismiss),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            SheetCloseGlyph(color = p.textSecondary, modifier = Modifier.size(16.dp))
-                        }
                     }
 
                     HorizontalDivider(thickness = 1.dp, color = p.divider)
@@ -553,15 +542,5 @@ private fun ThemeGlyph(isDark: Boolean, color: Color, modifier: Modifier = Modif
                 center = Offset(c.x + moonR * 0.42f, c.y - moonR * 0.22f),
             )
         }
-    }
-}
-
-@Composable
-private fun SheetCloseGlyph(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val w = size.minDimension * 0.14f
-        val pad = size.minDimension * 0.18f
-        drawLine(color, Offset(pad, pad), Offset(size.width - pad, size.height - pad), strokeWidth = w, cap = StrokeCap.Round)
-        drawLine(color, Offset(size.width - pad, pad), Offset(pad, size.height - pad), strokeWidth = w, cap = StrokeCap.Round)
     }
 }
