@@ -102,8 +102,8 @@ fun SelaBottomBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (pingMs != null) {
-                    if (pingMs <= 0L) {
+                if (pingMs != null && pingMs != 0L) {
+                    if (pingMs < 0L) {
                         Text(
                             text = pingFailedLabel,
                             color = palette.error,
@@ -112,8 +112,8 @@ fun SelaBottomBar(
                         )
                     } else {
                         val pingColor = when {
-                            pingMs <= 50L -> palette.success
-                            pingMs <= 85L -> palette.warning
+                            pingMs <= 250L -> palette.success
+                            pingMs <= 600L -> palette.warning
                             else -> palette.error
                         }
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
