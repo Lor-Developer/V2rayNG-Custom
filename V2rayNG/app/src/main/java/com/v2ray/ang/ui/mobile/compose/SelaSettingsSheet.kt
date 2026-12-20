@@ -12,9 +12,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
@@ -23,8 +21,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.v2ray.ang.R
 import kotlinx.coroutines.launch
-import kotlin.math.cos
-import kotlin.math.sin
 
 enum class SelaRoutingMode {
     BYPASS_DOMESTIC,
@@ -48,9 +44,6 @@ data class SelaLanguageOption(
 )
 
 data class SelaSettingsSheetLabels(
-    val themeTitle: String = "حالت شب و روز",
-    val themeDark: String = "پوسته تاریک",
-    val themeLight: String = "پوسته روشن",
     val routingTitle: String = "مسیر اتصال",
     val routingForeignOnly: String = "سایت‌های خارجی",
     val routingAllSites: String = "همه سایت‌ها",
@@ -78,7 +71,6 @@ data class SelaSettingsSheetLabels(
 @Composable
 fun SelaSettingsSheet(
     visible: Boolean,
-    isDark: Boolean,
     routingMode: SelaRoutingMode,
     selectedLanguageCode: String,
     languages: List<SelaLanguageOption>,
@@ -89,7 +81,6 @@ fun SelaSettingsSheet(
     updateVersionName: String?,
     updateProgress: Float,
     onDismiss: () -> Unit,
-    onToggleTheme: () -> Unit,
     onSelectRouting: (SelaRoutingMode) -> Unit,
     onOpenLanguage: () -> Unit,
     onOpenPerApp: () -> Unit,
@@ -103,7 +94,7 @@ fun SelaSettingsSheet(
 ) {
     val p = SelaThemeTokens.palette
     val screenH = LocalConfiguration.current.screenHeightDp
-    val sheetHeight = (screenH * 0.68f).dp.coerceIn(430.dp, 540.dp)
+    val sheetHeight = (screenH * 0.65f).dp.coerceIn(410.dp, 520.dp)
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -151,7 +142,7 @@ fun SelaSettingsSheet(
                 color = p.surfaceSheet,
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Minimal drag handle only (no wasted top bar)
+                    // Minimal drag handle only
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -174,57 +165,7 @@ fun SelaSettingsSheet(
                                 .verticalScroll(scrollState)
                                 .padding(horizontal = 16.dp, vertical = 4.dp),
                         ) {
-                            // 1. Theme toggle row (compact inside list)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable(onClick = onToggleTheme)
-                                    .padding(vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(RoundedCornerShape(11.dp))
-                                        .background(p.surfaceSoft),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    ThemeGlyph(isDark = isDark, color = p.primary, modifier = Modifier.size(18.dp))
-                                }
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = labels.themeTitle,
-                                        color = p.textPrimary,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        text = if (isDark) labels.themeDark else labels.themeLight,
-                                        color = p.textSecondary,
-                                        fontSize = 12.sp,
-                                        maxLines = 1,
-                                    )
-                                }
-                                Switch(
-                                    checked = isDark,
-                                    onCheckedChange = { onToggleTheme() },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = Color.White,
-                                        checkedTrackColor = p.primary,
-                                        uncheckedThumbColor = Color.White,
-                                        uncheckedTrackColor = p.switchOff,
-                                        uncheckedBorderColor = Color.Transparent,
-                                    ),
-                                )
-                            }
-                            HorizontalDivider(thickness = 1.dp, color = p.divider)
-
-                            // 2. Routing mode
+                            // 1. Routing mode
                             SettingsRow(
                                 iconRes = R.drawable.ic_routing_24dp,
                                 title = labels.routingTitle,
@@ -274,7 +215,7 @@ fun SelaSettingsSheet(
                             }
                             HorizontalDivider(thickness = 1.dp, color = p.divider)
 
-                            // 3. Language (opens clean dedicated sheet)
+                            // 2. Language (opens clean dedicated sheet)
                             SettingsRow(
                                 iconRes = R.drawable.ic_translate_24dp,
                                 title = labels.languageTitle,
@@ -293,7 +234,7 @@ fun SelaSettingsSheet(
                             )
                             HorizontalDivider(thickness = 1.dp, color = p.divider)
 
-                            // 4. Per-app proxy
+                            // 3. Per-app proxy
                             SettingsRow(
                                 iconRes = R.drawable.ic_per_apps_24dp,
                                 title = labels.perAppTitle,
@@ -312,7 +253,7 @@ fun SelaSettingsSheet(
                             )
                             HorizontalDivider(thickness = 1.dp, color = p.divider)
 
-                            // 5. Support & channel
+                            // 4. Support & channel
                             SettingsRow(
                                 iconRes = R.drawable.ic_telegram_24dp,
                                 title = labels.supportTitle,
@@ -331,7 +272,7 @@ fun SelaSettingsSheet(
                             )
                             HorizontalDivider(thickness = 1.dp, color = p.divider)
 
-                            // 6. Auto-connect on launch
+                            // 5. Auto-connect on launch
                             SettingsRow(
                                 iconRes = R.drawable.ic_play_24dp,
                                 title = labels.autoConnectTitle,
@@ -354,7 +295,7 @@ fun SelaSettingsSheet(
                             )
                             HorizontalDivider(thickness = 1.dp, color = p.divider)
 
-                            // 7. Check for updates (entire row clickable)
+                            // 6. Check for updates (entire row clickable)
                             SettingsRow(
                                 iconRes = R.drawable.ic_check_update_24dp,
                                 title = labels.checkUpdateTitle,
@@ -425,7 +366,7 @@ fun SelaSettingsSheet(
                                 }
                             }
 
-                            Spacer(Modifier.height(20.dp))
+                            Spacer(Modifier.height(16.dp))
                         }
 
                         if (scrollState.canScrollForward) {
@@ -660,32 +601,6 @@ private fun InlineRadioItem(
                 contentDescription = null,
                 tint = p.primary,
                 modifier = Modifier.size(17.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun ThemeGlyph(isDark: Boolean, color: Color, modifier: Modifier = Modifier) {
-    val cutoutColor = SelaThemeTokens.palette.surfaceSoft
-    Canvas(modifier = modifier) {
-        val c = Offset(size.width / 2f, size.height / 2f)
-        val r = size.minDimension * 0.24f
-        if (isDark) {
-            drawCircle(color = color, radius = r, center = c, style = Stroke(width = size.minDimension * 0.1f))
-            for (i in 0 until 8) {
-                val a = Math.toRadians((i * 45).toDouble())
-                val start = Offset(c.x + (r * 1.45f * cos(a)).toFloat(), c.y + (r * 1.45f * sin(a)).toFloat())
-                val end = Offset(c.x + (r * 1.9f * cos(a)).toFloat(), c.y + (r * 1.9f * sin(a)).toFloat())
-                drawLine(color, start, end, strokeWidth = size.minDimension * 0.09f, cap = StrokeCap.Round)
-            }
-        } else {
-            val moonR = size.minDimension * 0.34f
-            drawCircle(color = color, radius = moonR, center = c)
-            drawCircle(
-                color = cutoutColor,
-                radius = moonR * 0.8f,
-                center = Offset(c.x + moonR * 0.42f, c.y - moonR * 0.22f),
             )
         }
     }
