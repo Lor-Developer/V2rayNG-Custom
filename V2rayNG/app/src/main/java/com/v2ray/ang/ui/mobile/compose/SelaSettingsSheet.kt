@@ -12,7 +12,10 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
@@ -21,6 +24,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.v2ray.ang.R
 import kotlinx.coroutines.launch
+import kotlin.math.cos
+import kotlin.math.sin
 
 enum class SelaRoutingMode {
     BYPASS_DOMESTIC,
@@ -50,6 +55,10 @@ data class SelaSettingsSheetLabels(
     val routingExpandedHint: String = "ترافیک سایت‌های داخلی بدون وی‌پی‌ان عبور می‌کند.",
     val languageTitle: String = "زبان برنامه",
     val languageComingSoon: String = "به‌زودی",
+    val themeTitle: String = "پوسته برنامه",
+    val themeSystem: String = "پیروی از سیستم",
+    val themeLight: String = "روشن",
+    val themeDark: String = "تاریک",
     val perAppTitle: String = "تفکیک برنامه‌ها",
     val supportTitle: String = "پشتیبانی و کانال ما",
     val supportSubtitle: String = "تلگرام پشتیبانی و اطلاعیه‌ها",
@@ -74,6 +83,7 @@ fun SelaSettingsSheet(
     routingMode: SelaRoutingMode,
     selectedLanguageCode: String,
     languages: List<SelaLanguageOption>,
+    themeMode: String,
     perAppSummary: String,
     autoConnectEnabled: Boolean,
     appVersionName: String,
@@ -83,6 +93,7 @@ fun SelaSettingsSheet(
     onDismiss: () -> Unit,
     onSelectRouting: (SelaRoutingMode) -> Unit,
     onOpenLanguage: () -> Unit,
+    onSelectThemeMode: (String) -> Unit,
     onOpenPerApp: () -> Unit,
     onOpenSupport: () -> Unit,
     onToggleAutoConnect: (Boolean) -> Unit,
@@ -100,6 +111,7 @@ fun SelaSettingsSheet(
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
     var routingExpanded by remember { mutableStateOf(false) }
+    var themeExpanded by remember { mutableStateOf(false) }
 
     val routingSubtitle = when (routingMode) {
         SelaRoutingMode.BYPASS_DOMESTIC -> labels.routingForeignOnly
@@ -107,6 +119,11 @@ fun SelaSettingsSheet(
     }
     val selectedLangLabel = languages.firstOrNull { it.code == selectedLanguageCode }?.label
         ?: languages.firstOrNull()?.label.orEmpty()
+    val themeSubtitle = when (themeMode) {
+        "1" -> labels.themeLight
+        "2" -> labels.themeDark
+        else -> labels.themeSystem
+    }
     val updateSubtitle = when (updateState) {
         SelaUpdateState.IDLE -> "${labels.checkUpdateIdle} $appVersionName"
         SelaUpdateState.CHECKING -> labels.updateChecking
@@ -234,7 +251,66 @@ fun SelaSettingsSheet(
                             )
                             HorizontalDivider(thickness = 1.dp, color = p.divider)
 
-                            // 3. Per-app proxy
+                            // 3. App theme (System / Light / Dark)
+                            SettingsRow(
+                                iconContent = {
+                                    SelaThemeGlyph(
+                                        mode = themeMode,
+                                        color = p.primary,
+                                        cutoutColor = p.surfaceSoft,
+                                        modifier = Modifier.size(19.dp),
+                                    )
+                                },
+                                title = labels.themeTitle,
+                                subtitle = themeSubtitle,
+                                trailing = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_expand_more_24dp),
+                                        contentDescription = null,
+                                        tint = p.textSecondary,
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .rotate(if (themeExpanded) 180f else 0f),
+                                    )
+                                },
+                                onClick = { themeExpanded = !themeExpanded },
+                            )
+                            AnimatedVisibility(visible = themeExpanded) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 48.dp, bottom = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    InlineRadioItem(
+                                        label = labels.themeSystem,
+                                        selected = themeMode != "1" && themeMode != "2",
+                                        onClick = {
+                                            themeExpanded = false
+                                            onSelectThemeMode("0")
+                                        },
+                                    )
+                                    InlineRadioItem(
+                                        label = labels.themeLight,
+                                        selected = themeMode == "1",
+                                        onClick = {
+                                            themeExpanded = false
+                                            onSelectThemeMode("1")
+                                        },
+                                    )
+                                    InlineRadioItem(
+                                        label = labels.themeDark,
+                                        selected = themeMode == "2",
+                                        onClick = {
+                                            themeExpanded = false
+                                            onSelectThemeMode("2")
+                                        },
+                                    )
+                                }
+                            }
+                            HorizontalDivider(thickness = 1.dp, color = p.divider)
+
+                            // 4. Per-app proxy
                             SettingsRow(
                                 iconRes = R.drawable.ic_per_apps_24dp,
                                 title = labels.perAppTitle,
@@ -253,7 +329,7 @@ fun SelaSettingsSheet(
                             )
                             HorizontalDivider(thickness = 1.dp, color = p.divider)
 
-                            // 4. Support & channel
+                            // 5. Support & channel
                             SettingsRow(
                                 iconRes = R.drawable.ic_telegram_24dp,
                                 title = labels.supportTitle,
@@ -272,7 +348,7 @@ fun SelaSettingsSheet(
                             )
                             HorizontalDivider(thickness = 1.dp, color = p.divider)
 
-                            // 5. Auto-connect on launch
+                            // 6. Auto-connect on launch
                             SettingsRow(
                                 iconRes = R.drawable.ic_play_24dp,
                                 title = labels.autoConnectTitle,
@@ -295,7 +371,7 @@ fun SelaSettingsSheet(
                             )
                             HorizontalDivider(thickness = 1.dp, color = p.divider)
 
-                            // 6. Check for updates (entire row clickable)
+                            // 7. Check for updates (entire row clickable)
                             SettingsRow(
                                 iconRes = R.drawable.ic_check_update_24dp,
                                 title = labels.checkUpdateTitle,
@@ -515,7 +591,8 @@ fun SelaLanguageSheet(
 
 @Composable
 private fun SettingsRow(
-    iconRes: Int,
+    iconRes: Int? = null,
+    iconContent: (@Composable () -> Unit)? = null,
     title: String,
     subtitle: String,
     maxSubtitleLines: Int = 1,
@@ -538,12 +615,16 @@ private fun SettingsRow(
                 .background(p.surfaceSoft),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = null,
-                tint = p.primary,
-                modifier = Modifier.size(19.dp),
-            )
+            if (iconContent != null) {
+                iconContent()
+            } else if (iconRes != null) {
+                Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    tint = p.primary,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
         }
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -567,6 +648,52 @@ private fun SettingsRow(
         if (trailing != null) {
             Spacer(Modifier.width(8.dp))
             trailing()
+        }
+    }
+}
+
+@Composable
+private fun SelaThemeGlyph(
+    mode: String,
+    color: Color,
+    cutoutColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val c = Offset(size.width / 2f, size.height / 2f)
+        when (mode) {
+            "1" -> {
+                val r = size.minDimension * 0.24f
+                drawCircle(color = color, radius = r, center = c, style = Stroke(width = size.minDimension * 0.1f))
+                for (i in 0 until 8) {
+                    val a = Math.toRadians((i * 45).toDouble())
+                    val start = Offset(c.x + (r * 1.45f * cos(a)).toFloat(), c.y + (r * 1.45f * sin(a)).toFloat())
+                    val end = Offset(c.x + (r * 1.9f * cos(a)).toFloat(), c.y + (r * 1.9f * sin(a)).toFloat())
+                    drawLine(color, start, end, strokeWidth = size.minDimension * 0.09f, cap = StrokeCap.Round)
+                }
+            }
+            "2" -> {
+                val moonR = size.minDimension * 0.34f
+                drawCircle(color = color, radius = moonR, center = c)
+                drawCircle(
+                    color = cutoutColor,
+                    radius = moonR * 0.8f,
+                    center = Offset(c.x + moonR * 0.42f, c.y - moonR * 0.22f),
+                )
+            }
+            else -> {
+                val outerR = size.minDimension * 0.36f
+                val stroke = size.minDimension * 0.1f
+                drawCircle(color = color, radius = outerR, center = c, style = Stroke(width = stroke))
+                drawArc(
+                    color = color,
+                    startAngle = 90f,
+                    sweepAngle = 180f,
+                    useCenter = true,
+                    topLeft = Offset(c.x - outerR, c.y - outerR),
+                    size = Size(outerR * 2f, outerR * 2f),
+                )
+            }
         }
     }
 }
