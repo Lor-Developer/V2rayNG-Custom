@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.telephony.TelephonyManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
@@ -39,12 +40,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
+import java.util.TimeZone
 
 private const val KEY_SELA_ROUTING = "sela_routing_mode"
 private const val KEY_SELA_AUTO_CONNECT = "sela_auto_connect"
 private const val KEY_SELA_AUTO_SERVER = "sela_auto_server"
 private const val RECONNECT_TOAST = "برای اعمال تغییرات، یک بار قطع و وصل کنید."
 private const val ROUTING_SAVED_TOAST = "مسیر اتصال ذخیره شد."
+private const val ROUTING_APPLIED_TOAST = "مسیر اتصال ذخیره و روی هسته اعمال شد."
 private const val ROUTING_ERROR_TOAST = "ذخیره مسیر اتصال ناموفق بود."
 private const val LOCKED_DELETE_TOAST = "برای حذف این سرور، ابتدا اتصال را قطع کنید."
 private const val DUPLICATE_SERVER_TOAST = "این سرور قبلاً اضافه شده است."
@@ -153,11 +157,30 @@ fun SelaMainScreen(
         Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
     }
 
-    // Ensure initial routing preset matches the UI label on first launch
+    fun applyRoutingToCore(mode: SelaRoutingMode): Boolean {
+        val isGlobal = mode == SelaRoutingMode.GLOBAL
+        MmkvManager.encodeSettings(KEY_SELA_ROUTING, if (isGlobal) "global" else "bypass")
+        MmkvManager.encodeSettings(
+            AppConfig.PREF_ROUTING_DOMAIN_STRATEGY,
+            if (isGlobal) "AsIs" else "IPIfNonMatch",
+        )
+        val preset = if (isGlobal) RoutingType.GLOBAL else resolveDomesticRoutingPreset(context)
+        return SettingsManager.resetRoutingRulesetsFromPresets(context, preset) != null
+    }
+
+    // Ensure routing preset and domainStrategy match the active UI mode on launch
     LaunchedEffect(Unit) {
-        if (MmkvManager.decodeSettingsString(KEY_SELA_ROUTING, null) == null) {
-            MmkvManager.encodeSettings(KEY_SELA_ROUTING, "bypass")
-            SettingsManager.resetRoutingRulesetsFromPresets(context, RoutingType.WHITE_IRAN)
+        val savedMode = MmkvManager.decodeSettingsString(KEY_SELA_ROUTING, null)
+        val existingRules = MmkvManager.decodeRoutingRulesets()
+        val expectedStrategy = if (savedMode == "global") "AsIs" else "IPIfNonMatch"
+        val currentStrategy = MmkvManager.decodeSettingsString(AppConfig.PREF_ROUTING_DOMAIN_STRATEGY)
+
+        if (savedMode == null || existingRules.isNullOrEmpty()) {
+            val initialMode = if (savedMode == "global") SelaRoutingMode.GLOBAL else SelaRoutingMode.BYPASS_DOMESTIC
+            routingMode = initialMode
+            applyRoutingToCore(initialMode)
+        } else if (currentStrategy != expectedStrategy) {
+            MmkvManager.encodeSettings(AppConfig.PREF_ROUTING_DOMAIN_STRATEGY, expectedStrategy)
         }
     }
 
@@ -458,17 +481,14 @@ fun SelaMainScreen(
             updateProgress = updateProgress,
             onDismiss = { showSettingsSheet = false },
             onSelectRouting = { mode ->
+                val changed = mode != routingMode
                 routingMode = mode
-                MmkvManager.encodeSettings(
-                    KEY_SELA_ROUTING,
-                    if (mode == SelaRoutingMode.GLOBAL) "global" else "bypass"
-                )
-                val preset = if (mode == SelaRoutingMode.GLOBAL) RoutingType.GLOBAL else RoutingType.WHITE_IRAN
-                val applied = SettingsManager.resetRoutingRulesetsFromPresets(context, preset)
-                if (applied == null) {
+                val applied = applyRoutingToCore(mode)
+                if (!applied) {
                     showToast(ROUTING_ERROR_TOAST)
-                } else if (isRunning) {
-                    showToast(RECONNECT_TOAST)
+                } else if (isRunning && changed) {
+                    onAction(MainAction.RestartService)
+                    showToast(ROUTING_APPLIED_TOAST)
                 } else {
                     showToast(ROUTING_SAVED_TOAST)
                 }
@@ -580,6 +600,36 @@ fun SelaMainScreen(
                 if (changed && isRunning) showToast(RECONNECT_TOAST)
             },
         )
+    }
+}
+
+private fun resolveDomesticRoutingPreset(context: Context): RoutingType {
+    val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+    val simCountry = tm?.simCountryIso?.trim()?.lowercase(Locale.ROOT).orEmpty()
+    val netCountry = tm?.networkCountryIso?.trim()?.lowercase(Locale.ROOT).orEmpty()
+    val carrierCountry = simCountry.ifEmpty { netCountry }
+
+    when (carrierCountry) {
+        "ir" -> return RoutingType.WHITE_IRAN
+        "cn" -> return RoutingType.WHITE
+        "ru" -> return RoutingType.WHITE_RUSSIA
+    }
+
+    val tzId = TimeZone.getDefault().id
+    when {
+        tzId == "Asia/Tehran" -> return RoutingType.WHITE_IRAN
+        tzId in setOf("Asia/Shanghai", "Asia/Urumqi", "Asia/Chongqing", "Asia/Harbin") -> return RoutingType.WHITE
+        tzId.startsWith("Europe/Moscow") || tzId == "Asia/Yekaterinburg" || tzId == "Asia/Novosibirsk" -> return RoutingType.WHITE_RUSSIA
+    }
+
+    val locale = Locale.getDefault()
+    val country = locale.country.trim().lowercase(Locale.ROOT)
+    val language = locale.language.trim().lowercase(Locale.ROOT)
+    return when {
+        country == "ir" || language == "fa" -> RoutingType.WHITE_IRAN
+        country == "cn" || language == "zh" -> RoutingType.WHITE
+        country == "ru" || language == "ru" -> RoutingType.WHITE_RUSSIA
+        else -> RoutingType.WHITE_IRAN
     }
 }
 
