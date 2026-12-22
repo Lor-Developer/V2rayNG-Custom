@@ -121,30 +121,22 @@ class MainViewModel(
                 AppConfig.MSG_STATE_START_FAILURE -> MainServiceEvent.StateStartFailure(
                     safeIntent.getStringExtra("content")
                 )
-
                 AppConfig.MSG_STATE_STOP_SUCCESS -> MainServiceEvent.StateStopSuccess
                 AppConfig.MSG_MEASURE_DELAY_RESULT -> safeIntent
                     .serializable<ConnectionTestResult>("content")
                     ?.let { MainServiceEvent.MeasureDelayResult(it, requestId) }
-
                 AppConfig.MSG_MEASURE_DELAY_CANCEL -> MainServiceEvent.MeasureDelayCancelled(requestId)
-
                 AppConfig.MSG_MEASURE_CONFIG_SUCCESS -> safeIntent
                     .serializable<RealPingResult>("content")
                     ?.let { MainServiceEvent.MeasureConfigSuccess(it, requestId) }
-
                 AppConfig.MSG_MEASURE_CONFIG_NOTIFY -> MainServiceEvent.MeasureConfigNotify(
                     safeIntent.getStringExtra("content").orEmpty(), requestId
                 )
-
                 AppConfig.MSG_MEASURE_CONFIG_FINISH -> MainServiceEvent.MeasureConfigFinish(
                     requestId
                 )
-
                 AppConfig.MSG_MEASURE_CONFIG_CANCEL -> MainServiceEvent.MeasureConfigCancelled(requestId)
-
                 AppConfig.MSG_SUB_UPDATE_FINISH -> MainServiceEvent.SubUpdateFinish
-
                 else -> null
             }
             event?.let { mainServiceEventChannel.trySend(it) }
@@ -201,19 +193,15 @@ class MainViewModel(
     private val groupServerFlows = ConcurrentHashMap<String, StateFlow<List<ServersCache>>>()
     private val groupLoadMutexes = ConcurrentHashMap<String, Mutex>()
     private val serverOrderPersistenceJobs = mutableMapOf<String, Job>()
-
     private var setupGroupJob: Job? = null
     private var preloadJob: Job? = null
     private var selectedGroupLoadJob: Job? = null
     private var reloadJob: Job? = null
     private var testResultFlushJob: Job? = null
     private val pendingTestResults = linkedMapOf<String, Long>()
-
     private val testRequests = MainTestRequests()
     private var bulkTestJob: Job? = null
-
     private val initialPageReady = CompletableDeferred<Unit>()
-
     internal suspend fun awaitInitialProfilePage() = initialPageReady.await()
 
     // ---------- Service events ----------
@@ -282,7 +270,6 @@ class MainViewModel(
             }
 
             is MainServiceEvent.MeasureConfigCancelled -> onTestsFinished(event.requestId, cancelled = true)
-
             MainServiceEvent.SubUpdateFinish -> {
                 setupGroupTab(forceRefresh = true)
             }
@@ -292,7 +279,6 @@ class MainViewModel(
     private fun queueTestResult(result: RealPingResult, request: MainTestRequests.Bulk) {
         pendingTestResults[result.guid] = result.delayMillis
         if (testResultFlushJob?.isActive == true) return
-
         testResultFlushJob = viewModelScope.launch {
             while (pendingTestResults.isNotEmpty()) {
                 delay(TEST_RESULT_FLUSH_INTERVAL_MS)
@@ -304,7 +290,6 @@ class MainViewModel(
     private suspend fun flushPendingTestResults(request: MainTestRequests.Bulk) {
         if (pendingTestResults.isEmpty()) return
         if (testRequests.bulk?.id != request.id) return
-
         val updates = cacheMutex.withLock {
             val drained = pendingTestResults.toMap()
             pendingTestResults.clear()
@@ -345,11 +330,9 @@ class MainViewModel(
             }
             getString(R.string.connection_test_error, detail)
         }
-
         if (result.delayMillis < 0 || (result.country == null && result.ipAddress == null)) {
             return status
         }
-
         val unknown = getString(R.string.value_unknown)
         return "$status\n(${result.country ?: unknown}) ${result.ipAddress ?: unknown}"
     }
@@ -555,7 +538,6 @@ class MainViewModel(
         setupGroupJob?.cancel()
         preloadJob?.cancel()
         selectedGroupLoadJob?.cancel()
-
         return viewModelScope.launch(ioDispatcher) {
             try {
                 if (forceRefresh) {
@@ -572,7 +554,6 @@ class MainViewModel(
                 groupUiFlows.keys.removeAll { it !in validIds }
                 groupServerFlows.keys.removeAll { it !in validIds }
                 groupLoadMutexes.keys.removeAll { it !in validIds }
-
                 _uiState.update {
                     it.copy(
                         groups = groups,
@@ -581,19 +562,15 @@ class MainViewModel(
                     )
                 }
                 groups.forEach { mutableServerGroupState(it.id) }
-
                 if (groups.isEmpty()) {
                     cacheMutex.withLock { groupDataCache.clear() }
                     return@launch
                 }
-
                 val selectedServers = loadGroup(selectedGroup, forceRefresh)
                 updateGroupUi(selectedGroup, selectedServers)
-
                 if (!initialPageReady.isCompleted) {
                     initialPageReady.complete(Unit)
                 }
-
                 val selectedIndex =
                     groups.indexOfFirst { it.id == selectedGroup }.coerceAtLeast(0)
                 val preloadOrder = radialPreloadOrder(groups, selectedIndex)
@@ -879,12 +856,17 @@ class MainViewModel(
     }
 
     fun removeServerAndRefresh(guid: String) {
-        if (guid == uiState.value.selectedGuid) {
+        val state = uiState.value
+        val isConnecting = state.status is MainStatus.Testing && !state.isRunning
+        if (guid == state.selectedGuid && (state.isRunning || isConnecting)) {
             toast(R.string.toast_action_not_allowed)
             return
         }
         viewModelScope.launch(ioDispatcher) {
             removeServer(guid)
+            if (guid == uiState.value.selectedGuid) {
+                _uiState.update { it.copy(selectedGuid = null) }
+            }
             cacheMutex.withLock { groupDataCache.clear() }
             setupGroupTab(forceRefresh = true).join()
         }
@@ -1161,7 +1143,6 @@ class MainViewModel(
         subscriptionId: String,
         updateUI: Boolean
     ): Pair<Int, Int> = AngConfigManager.importBatchConfig(server, subscriptionId, updateUI)
-
 
     private fun shareNonCustomConfigsToClipboard(guids: List<String>): Int =
         AngConfigManager.shareNonCustomConfigsToClipboard(app, guids)
