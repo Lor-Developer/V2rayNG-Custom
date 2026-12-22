@@ -58,7 +58,7 @@ fun SelaMainScreen(
 ) {
     val context = LocalContext.current
     val palette = SelaThemeTokens.palette
-    val isDark = LocalDarkTheme.current
+    val themeMode by ThemeManager.themeMode.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
     val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
@@ -384,15 +384,13 @@ fun SelaMainScreen(
 
             Spacer(Modifier.height(14.dp))
 
-            // Thumb-zone bottom bar (Settings + Theme toggle + Server selector)
+            // Thumb-zone bottom bar (Settings + Server selector)
             SelaBottomBar(
                 serverTitle = barTitle,
                 subtitle = barSubtitle,
                 pingMs = barPing,
                 pingFailedLabel = "ناموفق",
                 settingsDescription = "تنظیمات",
-                isDark = isDark,
-                onToggleTheme = { ThemeManager.setThemeMode(if (isDark) "1" else "2") },
                 onOpenSettings = { showSettingsSheet = true },
                 onOpenServers = { showServerSheet = true },
             )
@@ -451,6 +449,7 @@ fun SelaMainScreen(
             routingMode = routingMode,
             selectedLanguageCode = selectedLangCode,
             languages = languageOptions,
+            themeMode = themeMode,
             perAppSummary = perAppSummary,
             autoConnectEnabled = autoConnectEnabled,
             appVersionName = BuildConfig.VERSION_NAME,
@@ -475,6 +474,7 @@ fun SelaMainScreen(
                 }
             },
             onOpenLanguage = { showLanguageSheet = true },
+            onSelectThemeMode = { mode -> ThemeManager.setThemeMode(mode) },
             onOpenPerApp = {
                 draftPerAppEnabled = perAppEnabled
                 draftPerAppMode = perAppMode
