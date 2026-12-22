@@ -1,25 +1,55 @@
 package com.v2ray.ang.ui.mobile.compose
 
-import androidx.compose.animation.*
-import androidx.compose.foundation.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.*
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.v2ray.ang.R
 
 enum class SelaPerAppMode {
@@ -34,10 +64,10 @@ data class SelaAppEntry(
 )
 
 data class SelaPerAppSheetLabels(
-    val title: String = "تفکیک برنامه‌ها",
-    val enableTitle: String = "فعال‌سازی تفکیک برنامه‌ها",
-    val bypassMode: String = "عبور بدون وی‌پی‌ان",
-    val includeMode: String = "فقط برنامه‌های انتخاب‌شده",
+    val disabledMode: String = "غیرفعال",
+    val bypassMode: String = "عبور مستقیم",
+    val includeMode: String = "فقط انتخاب‌شده‌ها",
+    val disabledHint: String = "تفکیک برنامه‌ها خاموش است و تمام برنامه‌ها از وی‌پی‌ان عبور می‌کنند.",
     val bypassHint: String = "برنامه‌های انتخاب‌شده مستقیم و بدون وی‌پی‌ان متصل می‌شوند.",
     val includeHint: String = "تنها برنامه‌های انتخاب‌شده از وی‌پی‌ان عبور می‌کنند.",
     val emptyIncludeWarning: String = "هیچ برنامه‌ای انتخاب نشده است؛ در این حالت ترافیک از وی‌پی‌ان عبور نمی‌کند.",
@@ -65,13 +95,19 @@ fun SelaPerAppSheet(
 ) {
     val p = SelaThemeTokens.palette
     val screenH = LocalConfiguration.current.screenHeightDp
-    val sheetHeight = (screenH * 0.68f).dp.coerceIn(430.dp, 540.dp)
+    val sheetHeight = (screenH * 0.65f).dp.coerceIn(410.dp, 520.dp)
     var query by remember { mutableStateOf("") }
 
     val filteredApps = remember(apps, query) {
         val q = query.trim()
         if (q.isEmpty()) apps
         else apps.filter { it.label.contains(q, ignoreCase = true) }
+    }
+
+    val activeHint = when {
+        !enabled -> labels.disabledHint
+        mode == SelaPerAppMode.BYPASS -> labels.bypassHint
+        else -> labels.includeHint
     }
 
     AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut()) {
@@ -99,78 +135,32 @@ fun SelaPerAppSheet(
                 color = p.surfaceSheet,
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Pinned header: title + close button
-                    Row(
+                    // Minimal drag handle only (aligned with Settings & Language sheets)
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .padding(top = 10.dp, bottom = 8.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = labels.title,
-                            color = p.textPrimary,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f),
-                        )
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
+                                .width(38.dp)
+                                .height(4.dp)
                                 .clip(CircleShape)
-                                .background(p.surfaceSoft)
-                                .clickable(onClick = onDismiss),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            PerAppCloseGlyph(color = p.textSecondary, modifier = Modifier.size(16.dp))
-                        }
+                                .background(p.border),
+                        )
                     }
 
-                    HorizontalDivider(thickness = 1.dp, color = p.divider)
-
-                    // Scrollable middle (controls + app list)
+                    // Scrollable middle (mode bar + search + app list)
                     LazyColumn(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
-                        contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 16.dp),
+                        contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        // Enable switch row
-                        item(key = "per_app_enable") {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(p.surfaceSoft)
-                                    .clickable { onToggleEnabled(!enabled) }
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = labels.enableTitle,
-                                    color = p.textPrimary,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Switch(
-                                    checked = enabled,
-                                    onCheckedChange = onToggleEnabled,
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = Color.White,
-                                        checkedTrackColor = p.primary,
-                                        uncheckedThumbColor = Color.White,
-                                        uncheckedTrackColor = p.switchOff,
-                                        uncheckedBorderColor = Color.Transparent,
-                                    ),
-                                )
-                            }
-                        }
-
-                        // Mode switcher + hint
+                        // Unified 3-state selector + hint
                         item(key = "per_app_mode") {
                             Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .alpha(if (enabled) 1f else 0.5f),
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Row(
@@ -182,22 +172,32 @@ fun SelaPerAppSheet(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     ModeTab(
+                                        label = labels.disabledMode,
+                                        selected = !enabled,
+                                        horizontalPadding = 12,
+                                        onClick = { onToggleEnabled(false) },
+                                    )
+                                    ModeTab(
                                         label = labels.bypassMode,
-                                        selected = mode == SelaPerAppMode.BYPASS,
-                                        enabled = enabled,
+                                        selected = enabled && mode == SelaPerAppMode.BYPASS,
                                         modifier = Modifier.weight(1f),
-                                        onClick = { onChangeMode(SelaPerAppMode.BYPASS) },
+                                        onClick = {
+                                            if (!enabled) onToggleEnabled(true)
+                                            onChangeMode(SelaPerAppMode.BYPASS)
+                                        },
                                     )
                                     ModeTab(
                                         label = labels.includeMode,
-                                        selected = mode == SelaPerAppMode.INCLUDE,
-                                        enabled = enabled,
+                                        selected = enabled && mode == SelaPerAppMode.INCLUDE,
                                         modifier = Modifier.weight(1f),
-                                        onClick = { onChangeMode(SelaPerAppMode.INCLUDE) },
+                                        onClick = {
+                                            if (!enabled) onToggleEnabled(true)
+                                            onChangeMode(SelaPerAppMode.INCLUDE)
+                                        },
                                     )
                                 }
                                 Text(
-                                    text = if (mode == SelaPerAppMode.BYPASS) labels.bypassHint else labels.includeHint,
+                                    text = activeHint,
                                     color = p.textSecondary,
                                     fontSize = 12.sp,
                                 )
@@ -234,7 +234,7 @@ fun SelaPerAppSheet(
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(p.surfaceSoft)
                                     .border(1.dp, p.border, RoundedCornerShape(12.dp))
-                                    .alpha(if (enabled) 1f else 0.5f)
+                                    .alpha(if (enabled) 1f else 0.55f)
                                     .padding(horizontal = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -282,7 +282,7 @@ fun SelaPerAppSheet(
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(14.dp))
                                         .background(if (isChecked && enabled) p.primaryTint else p.surfaceSoft)
-                                        .alpha(if (enabled) 1f else 0.5f)
+                                        .alpha(if (enabled) 1f else 0.48f)
                                         .clickable(enabled = enabled) { onToggleApp(app.packageName) }
                                         .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -401,7 +401,7 @@ fun SelaPerAppSheet(
 private fun ModeTab(
     label: String,
     selected: Boolean,
-    enabled: Boolean,
+    horizontalPadding: Int = 8,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -411,8 +411,8 @@ private fun ModeTab(
             .height(34.dp)
             .clip(RoundedCornerShape(9.dp))
             .background(if (selected) p.surface else Color.Transparent)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 8.dp),
+            .clickable(onClick = onClick)
+            .padding(horizontal = horizontalPadding.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -423,15 +423,5 @@ private fun ModeTab(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-    }
-}
-
-@Composable
-private fun PerAppCloseGlyph(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val w = size.minDimension * 0.14f
-        val pad = size.minDimension * 0.18f
-        drawLine(color, Offset(pad, pad), Offset(size.width - pad, size.height - pad), strokeWidth = w, cap = StrokeCap.Round)
-        drawLine(color, Offset(size.width - pad, pad), Offset(pad, size.height - pad), strokeWidth = w, cap = StrokeCap.Round)
     }
 }
