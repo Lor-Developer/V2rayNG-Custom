@@ -13,7 +13,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
@@ -118,7 +117,7 @@ fun SelaServerSheet(
                         )
                     }
 
-                    // Always-pinned toolbar
+                    // Always-pinned toolbar (Start: Test Ping, Center: Refresh, End: Add)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -126,6 +125,22 @@ fun SelaServerSheet(
                             .padding(bottom = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        ToolbarChip(
+                            iconRes = R.drawable.ic_stopwatch_24dp,
+                            label = labels.testPing,
+                            enabled = servers.isNotEmpty() && !isTestingPing,
+                            modifier = Modifier.weight(1f),
+                            onClick = onTestPing,
+                        )
+
+                        ToolbarChip(
+                            iconRes = R.drawable.ic_refresh_24dp,
+                            label = labels.refresh,
+                            enabled = !isRefreshing,
+                            modifier = Modifier.weight(1f),
+                            onClick = onRefresh,
+                        )
+
                         Box(modifier = Modifier.weight(1f)) {
                             ToolbarChip(
                                 iconRes = R.drawable.ic_add_24dp,
@@ -162,22 +177,6 @@ fun SelaServerSheet(
                                 )
                             }
                         }
-
-                        ToolbarChip(
-                            iconRes = R.drawable.ic_refresh_24dp,
-                            label = labels.refresh,
-                            enabled = !isRefreshing,
-                            modifier = Modifier.weight(1f),
-                            onClick = onRefresh,
-                        )
-
-                        ToolbarChip(
-                            iconRes = R.drawable.ic_stopwatch_24dp,
-                            label = labels.testPing,
-                            enabled = servers.isNotEmpty() && !isTestingPing,
-                            modifier = Modifier.weight(1f),
-                            onClick = onTestPing,
-                        )
                     }
 
                     HorizontalDivider(thickness = 1.dp, color = p.divider)
@@ -199,7 +198,7 @@ fun SelaServerSheet(
                                         .background(p.surfaceSoft),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    ServerGlyph(color = p.textSecondary, modifier = Modifier.size(26.dp))
+                                    SignalBarsGlyph(pingMs = 0L, modifier = Modifier.size(26.dp))
                                 }
                                 Spacer(Modifier.height(14.dp))
                                 Text(
@@ -344,7 +343,10 @@ fun SelaServerSheet(
                                                 .background(p.surface),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            ServerGlyph(color = p.textSecondary, modifier = Modifier.size(18.dp))
+                                            SignalBarsGlyph(
+                                                pingMs = server.pingMs,
+                                                modifier = Modifier.size(18.dp),
+                                            )
                                         }
                                         Spacer(Modifier.width(10.dp))
                                         Column(modifier = Modifier.weight(1f)) {
@@ -353,8 +355,10 @@ fun SelaServerSheet(
                                                 color = p.textPrimary,
                                                 fontSize = 14.sp,
                                                 fontWeight = FontWeight.Medium,
+                                                textAlign = TextAlign.Start,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.fillMaxWidth(),
                                             )
                                             CompositionLocalProvider(LocalLayoutDirection provides if (server.pingMs > 0L) LayoutDirection.Ltr else LocalLayoutDirection.current) {
                                                 Text(
@@ -370,8 +374,7 @@ fun SelaServerSheet(
                                                 modifier = Modifier
                                                     .size(34.dp)
                                                     .clip(RoundedCornerShape(10.dp))
-                                                    .background(p.error.copy(alpha = if (isLocked) 0.05f else 0.12f))
-                                                    .alpha(if (isLocked) 0.45f else 1f)
+                                                    .alpha(if (isLocked) 0.3f else 0.72f)
                                                     .clickable {
                                                         if (isLocked) onLockedDeleteAttempt()
                                                         else onDeleteServer(server)
@@ -381,7 +384,7 @@ fun SelaServerSheet(
                                                 Icon(
                                                     painter = painterResource(R.drawable.ic_delete_24dp),
                                                     contentDescription = "حذف",
-                                                    tint = p.error,
+                                                    tint = p.textSecondary,
                                                     modifier = Modifier.size(18.dp),
                                                 )
                                             }
@@ -474,16 +477,56 @@ private fun ToolbarChip(
 }
 
 @Composable
-private fun ServerGlyph(color: Color, modifier: Modifier = Modifier) {
+private fun SignalBarsGlyph(
+    pingMs: Long,
+    modifier: Modifier = Modifier,
+) {
+    val p = SelaThemeTokens.palette
+    val activeBars = when {
+        pingMs <= 0L -> 0
+        pingMs <= 250L -> 3
+        pingMs <= 600L -> 2
+        else -> 1
+    }
+    val activeColor = when {
+        pingMs == 0L -> p.textSecondary
+        pingMs < 0L -> p.error
+        pingMs <= 250L -> p.success
+        pingMs <= 600L -> p.warning
+        else -> p.error
+    }
+    val inactiveColor = (if (pingMs < 0L) p.error else p.textSecondary).copy(alpha = 0.25f)
+
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val s = Stroke(width = size.minDimension * 0.1f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        val boxH = h * 0.3f
-        val r = CornerRadius(w * 0.12f, w * 0.12f)
-        drawRoundRect(color, Offset(w * 0.12f, h * 0.15f), Size(w * 0.76f, boxH), r, style = s)
-        drawRoundRect(color, Offset(w * 0.12f, h * 0.55f), Size(w * 0.76f, boxH), r, style = s)
-        drawCircle(color, radius = w * 0.05f, center = Offset(w * 0.28f, h * 0.30f))
-        drawCircle(color, radius = w * 0.05f, center = Offset(w * 0.28f, h * 0.70f))
+        val barW = w * 0.2f
+        val gap = w * 0.116f
+        val startX = (w - (barW * 3f + gap * 2f)) / 2f
+        val bottomY = h * 0.916f
+        val corner = CornerRadius(barW * 0.33f, barW * 0.33f)
+
+        val h1 = h * 0.36f
+        val h2 = h * 0.58f
+        val h3 = h * 0.83f
+
+        drawRoundRect(
+            color = if (activeBars >= 1) activeColor else inactiveColor,
+            topLeft = Offset(startX, bottomY - h1),
+            size = Size(barW, h1),
+            cornerRadius = corner,
+        )
+        drawRoundRect(
+            color = if (activeBars >= 2) activeColor else inactiveColor,
+            topLeft = Offset(startX + barW + gap, bottomY - h2),
+            size = Size(barW, h2),
+            cornerRadius = corner,
+        )
+        drawRoundRect(
+            color = if (activeBars >= 3) activeColor else inactiveColor,
+            topLeft = Offset(startX + (barW + gap) * 2f, bottomY - h3),
+            size = Size(barW, h3),
+            cornerRadius = corner,
+        )
     }
 }
