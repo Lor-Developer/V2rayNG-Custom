@@ -1,25 +1,62 @@
 package com.v2ray.ang.ui.mobile.compose
 
-import androidx.compose.animation.*
-import androidx.compose.foundation.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.*
-import androidx.compose.ui.graphics.*
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.*
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.v2ray.ang.R
 import kotlinx.coroutines.launch
 
@@ -70,14 +107,28 @@ fun SelaServerSheet(
     labels: SelaServerSheetLabels = SelaServerSheetLabels(),
 ) {
     val p = SelaThemeTokens.palette
-    val screenH = LocalConfiguration.current.screenHeightDp
-    val sheetHeight = (screenH * 0.68f).dp.coerceIn(430.dp, 540.dp)
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var showAddMenu by remember { mutableStateOf(false) }
+    val sortedServers = remember(servers) {
+        servers.sortedWith(
+            compareBy<SelaServerItem>(
+                { server ->
+                    when {
+                        server.pingMs > 0L -> 0
+                        server.pingMs == 0L -> 1
+                        else -> 2
+                    }
+                },
+                { server ->
+                    if (server.pingMs > 0L) server.pingMs else Long.MAX_VALUE
+                },
+            ),
+        )
+    }
 
     AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut()) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(p.scrim)
@@ -88,6 +139,7 @@ fun SelaServerSheet(
                 ),
             contentAlignment = Alignment.BottomCenter,
         ) {
+            val sheetHeight = (maxHeight * 0.68f).coerceIn(400.dp, 560.dp)
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -101,7 +153,6 @@ fun SelaServerSheet(
                 color = p.surfaceSheet,
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Compact drag handle only (tap outside or phone Back closes sheet)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -117,7 +168,6 @@ fun SelaServerSheet(
                         )
                     }
 
-                    // Always-pinned toolbar (Start: Test Ping, Center: Refresh, End: Add)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -129,7 +179,9 @@ fun SelaServerSheet(
                             iconRes = R.drawable.ic_stopwatch_24dp,
                             label = labels.testPing,
                             enabled = servers.isNotEmpty() && !isTestingPing,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("server_test_ping_button"),
                             onClick = onTestPing,
                         )
 
@@ -137,7 +189,9 @@ fun SelaServerSheet(
                             iconRes = R.drawable.ic_refresh_24dp,
                             label = labels.refresh,
                             enabled = !isRefreshing,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("server_refresh_button"),
                             onClick = onRefresh,
                         )
 
@@ -146,7 +200,9 @@ fun SelaServerSheet(
                                 iconRes = R.drawable.ic_add_24dp,
                                 label = labels.add,
                                 enabled = true,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("server_add_button"),
                                 onClick = { showAddMenu = true },
                             )
                             DropdownMenu(
@@ -159,6 +215,7 @@ fun SelaServerSheet(
                                     leadingIcon = {
                                         Icon(painterResource(R.drawable.ic_scan_24dp), null, tint = p.primary, modifier = Modifier.size(20.dp))
                                     },
+                                    modifier = Modifier.testTag("add_qr_item"),
                                     onClick = { showAddMenu = false; onAddQr() },
                                 )
                                 DropdownMenuItem(
@@ -166,6 +223,7 @@ fun SelaServerSheet(
                                     leadingIcon = {
                                         Icon(painterResource(R.drawable.ic_copy), null, tint = p.primary, modifier = Modifier.size(20.dp))
                                     },
+                                    modifier = Modifier.testTag("add_clipboard_item"),
                                     onClick = { showAddMenu = false; onAddClipboard() },
                                 )
                                 DropdownMenuItem(
@@ -173,6 +231,7 @@ fun SelaServerSheet(
                                     leadingIcon = {
                                         Icon(painterResource(R.drawable.ic_file_24dp), null, tint = p.primary, modifier = Modifier.size(20.dp))
                                     },
+                                    modifier = Modifier.testTag("add_file_item"),
                                     onClick = { showAddMenu = false; onAddFile() },
                                 )
                             }
@@ -181,8 +240,11 @@ fun SelaServerSheet(
 
                     HorizontalDivider(thickness = 1.dp, color = p.divider)
 
-                    // Scrollable server list area
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                    ) {
                         if (servers.isEmpty()) {
                             Column(
                                 modifier = Modifier
@@ -260,6 +322,7 @@ fun SelaServerSheet(
                                                 color = if (autoSelected) p.primary else Color.Transparent,
                                                 shape = RoundedCornerShape(16.dp),
                                             )
+                                            .testTag("auto_server_row")
                                             .clickable(onClick = onSelectAuto)
                                             .padding(horizontal = 12.dp, vertical = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -307,7 +370,7 @@ fun SelaServerSheet(
                                     }
                                 }
 
-                                items(servers, key = { it.guid }) { server ->
+                                items(sortedServers, key = { it.guid }) { server ->
                                     val isSelected = !autoSelected && selectedServerId == server.guid
                                     val isLocked = inUseServerId == server.guid
                                     val pingColor = when {
@@ -333,7 +396,7 @@ fun SelaServerSheet(
                                                 shape = RoundedCornerShape(16.dp),
                                             )
                                             .clickable { onSelectServer(server) }
-                                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Box(
@@ -360,7 +423,9 @@ fun SelaServerSheet(
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.fillMaxWidth(),
                                             )
-                                            CompositionLocalProvider(LocalLayoutDirection provides if (server.pingMs > 0L) LayoutDirection.Ltr else LocalLayoutDirection.current) {
+                                            CompositionLocalProvider(
+                                                LocalLayoutDirection provides if (server.pingMs > 0L) LayoutDirection.Ltr else LocalLayoutDirection.current
+                                            ) {
                                                 Text(
                                                     text = pingLabel,
                                                     color = pingColor,
@@ -372,7 +437,8 @@ fun SelaServerSheet(
                                         if (server.isDeletable) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(34.dp)
+                                                    .minimumInteractiveComponentSize()
+                                                    .size(36.dp)
                                                     .clip(RoundedCornerShape(10.dp))
                                                     .alpha(if (isLocked) 0.3f else 0.72f)
                                                     .clickable {
@@ -403,13 +469,13 @@ fun SelaServerSheet(
                             }
                         }
 
-                        // Flat floating scroll cue
                         if (listState.canScrollForward) {
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .padding(bottom = 8.dp)
-                                    .size(30.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .size(32.dp)
                                     .clip(CircleShape)
                                     .background(p.surface)
                                     .border(1.dp, p.border, CircleShape)
@@ -448,7 +514,8 @@ private fun ToolbarChip(
     val p = SelaThemeTokens.palette
     Row(
         modifier = modifier
-            .height(38.dp)
+            .minimumInteractiveComponentSize()
+            .height(40.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(p.surfaceSoft)
             .border(1.dp, p.border, RoundedCornerShape(12.dp))
