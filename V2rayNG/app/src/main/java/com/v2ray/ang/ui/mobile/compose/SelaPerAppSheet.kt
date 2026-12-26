@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -31,6 +32,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,7 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -94,8 +96,6 @@ fun SelaPerAppSheet(
     labels: SelaPerAppSheetLabels = SelaPerAppSheetLabels(),
 ) {
     val p = SelaThemeTokens.palette
-    val screenH = LocalConfiguration.current.screenHeightDp
-    val sheetHeight = (screenH * 0.65f).dp.coerceIn(410.dp, 520.dp)
     var query by remember { mutableStateOf("") }
 
     val filteredApps = remember(apps, query) {
@@ -111,7 +111,7 @@ fun SelaPerAppSheet(
     }
 
     AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut()) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(p.scrim)
@@ -122,6 +122,7 @@ fun SelaPerAppSheet(
                 ),
             contentAlignment = Alignment.BottomCenter,
         ) {
+            val sheetHeight = (maxHeight * 0.65f).coerceIn(390.dp, 540.dp)
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -135,7 +136,6 @@ fun SelaPerAppSheet(
                 color = p.surfaceSheet,
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Minimal drag handle only (aligned with Settings & Language sheets)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -151,13 +151,13 @@ fun SelaPerAppSheet(
                         )
                     }
 
-                    // Scrollable middle (mode bar + search + app list)
                     LazyColumn(
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
                         contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        // Unified 3-state selector + hint
                         item(key = "per_app_mode") {
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
@@ -204,7 +204,6 @@ fun SelaPerAppSheet(
                             }
                         }
 
-                        // Empty-include amber warning
                         if (enabled && mode == SelaPerAppMode.INCLUDE && selectedPackages.isEmpty()) {
                             item(key = "per_app_empty_warning") {
                                 Box(
@@ -225,12 +224,11 @@ fun SelaPerAppSheet(
                             }
                         }
 
-                        // Search bar
                         item(key = "per_app_search") {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(42.dp)
+                                    .height(48.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(p.surfaceSoft)
                                     .border(1.dp, p.border, RoundedCornerShape(12.dp))
@@ -256,13 +254,14 @@ fun SelaPerAppSheet(
                                         singleLine = true,
                                         textStyle = TextStyle(color = p.textPrimary, fontSize = 13.sp),
                                         cursorBrush = SolidColor(p.primary),
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("per_app_search_input"),
                                     )
                                 }
                             }
                         }
 
-                        // App list or empty search state
                         if (filteredApps.isEmpty()) {
                             item(key = "per_app_no_results") {
                                 Box(
@@ -290,7 +289,7 @@ fun SelaPerAppSheet(
                                     if (app.icon != null) {
                                         Image(
                                             bitmap = app.icon,
-                                            contentDescription = null,
+                                            contentDescription = app.label,
                                             modifier = Modifier
                                                 .size(34.dp)
                                                 .clip(RoundedCornerShape(9.dp)),
@@ -350,7 +349,6 @@ fun SelaPerAppSheet(
 
                     HorizontalDivider(thickness = 1.dp, color = p.divider)
 
-                    // Pinned footer: count + clear all + confirm
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -372,9 +370,10 @@ fun SelaPerAppSheet(
                                 color = if (selectedPackages.isNotEmpty() && enabled) p.textSecondary else p.border,
                                 fontSize = 12.sp,
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(6.dp))
                                     .clickable(enabled = selectedPackages.isNotEmpty() && enabled, onClick = onClearAll)
-                                    .padding(vertical = 2.dp),
+                                    .padding(vertical = 4.dp),
                             )
                         }
                         Button(
@@ -382,6 +381,9 @@ fun SelaPerAppSheet(
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = p.primary),
                             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("per_app_confirm_button"),
                         ) {
                             Text(
                                 text = labels.confirm,
@@ -408,7 +410,8 @@ private fun ModeTab(
     val p = SelaThemeTokens.palette
     Box(
         modifier = modifier
-            .height(34.dp)
+            .minimumInteractiveComponentSize()
+            .height(36.dp)
             .clip(RoundedCornerShape(9.dp))
             .background(if (selected) p.surface else Color.Transparent)
             .clickable(onClick = onClick)
