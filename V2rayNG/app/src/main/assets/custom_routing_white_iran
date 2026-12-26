@@ -23,26 +23,10 @@
     "enabled": true
   },
   {
-    "remarks": "Bypass .ir domains",
-    "outboundTag": "direct",
-    "domain": [
-      "domain:ir"
-    ],
-    "enabled": true
-  },
-  {
     "remarks": "Bypass Iran IP",
     "outboundTag": "direct",
     "ip": [
       "geoip:ir"
-    ],
-    "enabled": true
-  },
-  {
-    "remarks": "Bypass Iran domains",
-    "outboundTag": "direct",
-    "domain": [
-      "geosite:category-ir"
     ],
     "enabled": true
   }
