@@ -13,54 +13,51 @@ import com.v2ray.ang.AppConfig
 import com.v2ray.ang.enums.Language
 
 /**
- * Keeps the legacy in-app language preference synchronized with Android's per-app locale APIs.
+ * Forces Persian as the active application locale until additional languages are enabled.
  */
 object AppLocaleManager {
 
-    /**
-     * Migrates the existing MMKV language preference and restores it before the first activity.
-     */
+    private val defaultLanguage: Language = Language.PERSIAN
+
     fun initialize(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Api33.prepareMigration(context)
+            Api33.preparePersianLocale(context)
         } else {
             initializeCompat(context)
         }
     }
 
-    /**
-     * Completes the one-time handoff after AppCompat has attached the activity context.
-     */
     fun onActivityCreated(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Api33.completeMigration(context)
+            Api33.ensurePersianLocale(context)
         } else {
-            syncLegacyPreference(AppCompatDelegate.getApplicationLocales().get(0)?.toLanguageTag())
+            val current = Language.fromLanguageTag(
+                AppCompatDelegate.getApplicationLocales().get(0)?.toLanguageTag()
+            )
+            if (current != defaultLanguage) {
+                AppCompatDelegate.setApplicationLocales(defaultLanguage.toLocaleList())
+            }
+            persistLegacyPreference(defaultLanguage)
         }
     }
 
-    /**
-     * Applies a language selected in the app and lets AppCompat recreate the current activity.
-     */
     fun setApplicationLanguage(languageCode: String) {
-        val language = Language.fromCode(languageCode)
-        persistLegacyPreference(language)
-        AppCompatDelegate.setApplicationLocales(language.toLocaleList())
+        val requested = Language.fromCode(languageCode)
+        val target = if (requested == Language.PERSIAN) requested else defaultLanguage
+        persistLegacyPreference(target)
+        AppCompatDelegate.setApplicationLocales(target.toLocaleList())
     }
 
-    /**
-     * Returns a context suitable for resource access outside AppCompatActivity.
-     */
     fun localizedContext(context: Context): Context {
         val localizedContext = ContextCompat.getContextForLanguage(context)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU || localizedContext !== context) {
-            return localizedContext
+            val tag = localizedContext.resources.configuration.locales[0]?.toLanguageTag()
+            if (Language.fromLanguageTag(tag) == defaultLanguage) {
+                return localizedContext
+            }
         }
 
-        // During the one-time upgrade from the old picker, AppCompat has not written its locale
-        // record yet. Use the still-current MMKV value for non-activity contexts on that launch.
         val language = storedLanguage()
-        language.locale ?: return context
         val configuration = Configuration(context.resources.configuration)
         ConfigurationCompat.setLocales(configuration, language.toLocaleList())
         return context.createConfigurationContext(configuration)
@@ -68,73 +65,55 @@ object AppLocaleManager {
 
     private fun initializeCompat(context: Context) {
         val storedLocales = LocaleManagerCompat.getApplicationLocales(context)
-        if (storedLocales.isEmpty) {
-            val legacyLanguage = storedLanguage()
-            if (legacyLanguage != Language.AUTO) {
-                AppCompatDelegate.setApplicationLocales(legacyLanguage.toLocaleList())
-            }
-        } else {
-            syncLegacyPreference(storedLocales.get(0)?.toLanguageTag())
+        val current = Language.fromLanguageTag(storedLocales.get(0)?.toLanguageTag())
+        if (storedLocales.isEmpty || current != defaultLanguage) {
+            AppCompatDelegate.setApplicationLocales(defaultLanguage.toLocaleList())
         }
+        persistLegacyPreference(defaultLanguage)
     }
 
-    private fun storedLanguage(): Language = Language.fromCode(
-        MmkvManager.decodeSettingsString(AppConfig.PREF_LANGUAGE) ?: Language.AUTO.code
-    )
-
-    private fun syncLegacyPreference(languageTag: String?) {
-        persistLegacyPreference(Language.fromLanguageTag(languageTag))
+    private fun storedLanguage(): Language {
+        val saved = MmkvManager.decodeSettingsString(AppConfig.PREF_LANGUAGE) ?: defaultLanguage.code
+        val parsed = Language.fromCode(saved)
+        return if (parsed == Language.PERSIAN) parsed else defaultLanguage
     }
 
     private fun persistLegacyPreference(language: Language) {
+        val target = if (language == Language.PERSIAN) language else defaultLanguage
         val current = MmkvManager.decodeSettingsString(AppConfig.PREF_LANGUAGE)
-        if (current != language.code) {
-            MmkvManager.encodeSettings(AppConfig.PREF_LANGUAGE, language.code)
+        if (current != target.code) {
+            MmkvManager.encodeSettings(AppConfig.PREF_LANGUAGE, target.code)
             SettingsChangeManager.notifySettingChanged(AppConfig.PREF_LANGUAGE)
         }
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private object Api33 {
-        fun prepareMigration(context: Context) {
-            if (MmkvManager.decodeSettingsBool(AppConfig.PREF_APP_LOCALE_MIGRATED, false)) {
-                return
-            }
-
+        fun preparePersianLocale(context: Context) {
             val localeManager = context.getSystemService(LocaleManager::class.java)
-            val applicationLocales = localeManager.applicationLocales
-            if (!applicationLocales.isEmpty) {
-                syncLegacyPreference(applicationLocales.get(0)?.toLanguageTag())
-                return
-            }
-
-            val legacyLanguage = storedLanguage()
-            if (legacyLanguage != Language.AUTO) {
-                // Make application and service contexts correct even before the first activity.
+            val current = Language.fromLanguageTag(
+                localeManager.applicationLocales.get(0)?.toLanguageTag()
+            )
+            if (current != defaultLanguage) {
                 localeManager.applicationLocales = android.os.LocaleList(
-                    requireNotNull(legacyLanguage.locale)
+                    requireNotNull(defaultLanguage.locale)
                 )
             }
+            persistLegacyPreference(defaultLanguage)
         }
 
-        fun completeMigration(context: Context) {
+        fun ensurePersianLocale(context: Context) {
             val localeManager = context.getSystemService(LocaleManager::class.java)
-            if (!MmkvManager.decodeSettingsBool(AppConfig.PREF_APP_LOCALE_MIGRATED, false)) {
-                val frameworkLanguage = Language.fromLanguageTag(
-                    localeManager.applicationLocales.get(0)?.toLanguageTag()
-                )
-                val language = frameworkLanguage.takeUnless { it == Language.AUTO }
-                    ?: storedLanguage()
-
-                // Android's migration guidance requires this one-time AppCompat handoff after
-                // Activity.onCreate(), including on Android 13 and newer.
-                AppCompatDelegate.setApplicationLocales(language.toLocaleList())
-                persistLegacyPreference(language)
-                MmkvManager.encodeSettings(AppConfig.PREF_APP_LOCALE_MIGRATED, true)
-                return
+            val current = Language.fromLanguageTag(
+                localeManager.applicationLocales.get(0)?.toLanguageTag()
+            )
+            if (current != defaultLanguage) {
+                AppCompatDelegate.setApplicationLocales(defaultLanguage.toLocaleList())
             }
-
-            syncLegacyPreference(localeManager.applicationLocales.get(0)?.toLanguageTag())
+            persistLegacyPreference(defaultLanguage)
+            if (!MmkvManager.decodeSettingsBool(AppConfig.PREF_APP_LOCALE_MIGRATED, false)) {
+                MmkvManager.encodeSettings(AppConfig.PREF_APP_LOCALE_MIGRATED, true)
+            }
         }
     }
 }

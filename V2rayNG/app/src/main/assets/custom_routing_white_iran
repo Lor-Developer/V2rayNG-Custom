@@ -3,35 +3,31 @@
     "remarks": "Block udp443",
     "outboundTag": "block",
     "port": "443",
-    "network": "udp"
+    "network": "udp",
+    "enabled": true
   },
   {
     "remarks": "Direct LAN IP",
     "outboundTag": "direct",
     "ip": [
       "geoip:private"
-    ]
+    ],
+    "enabled": true
   },
   {
     "remarks": "Direct LAN domains",
     "outboundTag": "direct",
     "domain": [
       "geosite:private"
-    ]
-  },
-  {
-    "remarks": "Bypass Iran domains",
-    "outboundTag": "direct",
-    "domain": [
-      "domain:ir",
-      "geosite:category-ir"
-    ]
+    ],
+    "enabled": true
   },
   {
     "remarks": "Bypass Iran IP",
     "outboundTag": "direct",
     "ip": [
-       "geoip:ir"
-    ]
+      "geoip:ir"
+    ],
+    "enabled": true
   }
 ]

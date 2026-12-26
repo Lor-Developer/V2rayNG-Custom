@@ -52,7 +52,7 @@ jobs:
       if: steps.cache-libhevtun-restore.outputs.cache-hit != 'true'
       run: |
         bash compile-hevtun.sh
-    
+
     - name: Save libhevtun
       if: steps.cache-libhevtun-restore.outputs.cache-hit != 'true'
       uses: actions/cache/save@v6
@@ -92,12 +92,33 @@ jobs:
         distribution: 'temurin'
         java-version: '21'
 
-    - name: Decode Keystore
-      uses: timheuer/base64-to-file@v2.0.0
+    - name: Prepare Keystore
       id: android_keystore
-      with:
-        fileName: "android_keystore.jks"
-        encodedString: ${{ secrets.APP_KEYSTORE_BASE64 }}
+      env:
+        KEYSTORE_B64: ${{ secrets.APP_KEYSTORE_BASE64 }}
+        STORE_PASS: ${{ secrets.APP_KEYSTORE_PASSWORD }}
+        KEY_ALIAS: ${{ secrets.APP_KEYSTORE_ALIAS }}
+        KEY_PASS: ${{ secrets.APP_KEY_PASSWORD }}
+      run: |
+        KEYSTORE_PATH="${{ runner.temp }}/android_keystore.jks"
+        if [ -n "$KEYSTORE_B64" ]; then
+          echo "$KEYSTORE_B64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_PATH"
+          echo "store_pass=$STORE_PASS" >> $GITHUB_OUTPUT
+          echo "key_alias=$KEY_ALIAS" >> $GITHUB_OUTPUT
+          echo "key_pass=$KEY_PASS" >> $GITHUB_OUTPUT
+        else
+          keytool -genkeypair -v \
+            -keystore "$KEYSTORE_PATH" \
+            -alias customkey \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass custom123456 \
+            -keypass custom123456 \
+            -dname "CN=Custom, OU=Dev, O=Custom, L=City, S=State, C=US"
+          echo "store_pass=custom123456" >> $GITHUB_OUTPUT
+          echo "key_alias=customkey" >> $GITHUB_OUTPUT
+          echo "key_pass=custom123456" >> $GITHUB_OUTPUT
+        fi
+        echo "filePath=$KEYSTORE_PATH" >> $GITHUB_OUTPUT
 
     - name: Build APK
       run: |
@@ -105,25 +126,43 @@ jobs:
         echo "sdk.dir=${ANDROID_HOME}" > local.properties
         chmod 755 gradlew
         ./gradlew licenseFdroidReleaseReport -PNDK_VERSION="$NDK_VERSION"
-        ./gradlew assembleRelease -PNDK_VERSION="$NDK_VERSION" -Pandroid.injected.signing.store.file=${{ steps.android_keystore.outputs.filePath }} -Pandroid.injected.signing.store.password=${{ secrets.APP_KEYSTORE_PASSWORD }} -Pandroid.injected.signing.key.alias=${{ secrets.APP_KEYSTORE_ALIAS }} -Pandroid.injected.signing.key.password=${{ secrets.APP_KEY_PASSWORD }}
-    
-    - name: Upload arm64-v8a APK
-      uses: actions/upload-artifact@v7
-      if: ${{  success() }}
-      with:
-        name: arm64-v8a
-        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/release/*arm64-v8a*.apk
+        ./gradlew assembleRelease -PNDK_VERSION="$NDK_VERSION" \
+          -Pandroid.injected.signing.store.file="${{ steps.android_keystore.outputs.filePath }}" \
+          -Pandroid.injected.signing.store.password="${{ steps.android_keystore.outputs.store_pass }}" \
+          -Pandroid.injected.signing.key.alias="${{ steps.android_keystore.outputs.key_alias }}" \
+          -Pandroid.injected.signing.key.password="${{ steps.android_keystore.outputs.key_pass }}"
 
-    - name: Upload armeabi-v7a APK
+    - name: Upload arm64-v8a playstore APK
       uses: actions/upload-artifact@v7
-      if: ${{  success() }}
+      if: ${{ success() }}
       with:
-        name: armeabi-v7a
-        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/release/*armeabi-v7a*.apk
+        name: arm64-v8a-playstore
+        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/playstore/release/*arm64-v8a*.apk
+
+    - name: Upload arm64-v8a fdroid APK
+      uses: actions/upload-artifact@v7
+      if: ${{ success() }}
+      with:
+        name: arm64-v8a-fdroid
+        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/fdroid/release/*arm64-v8a*.apk
+
+    - name: Upload armeabi-v7a playstore APK
+      uses: actions/upload-artifact@v7
+      if: ${{ success() }}
+      with:
+        name: armeabi-v7a-playstore
+        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/playstore/release/*armeabi-v7a*.apk
+
+    - name: Upload armeabi-v7a fdroid APK
+      uses: actions/upload-artifact@v7
+      if: ${{ success() }}
+      with:
+        name: armeabi-v7a-fdroid
+        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/fdroid/release/*armeabi-v7a*.apk
 
     - name: Upload x86 APK
       uses: actions/upload-artifact@v7
-      if: ${{  success() }}
+      if: ${{ success() }}
       with:
         name: x86-apk
         path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/release/*x86*.apk
