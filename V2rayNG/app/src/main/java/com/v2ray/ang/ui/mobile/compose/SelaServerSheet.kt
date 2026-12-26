@@ -35,10 +35,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +61,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.v2ray.ang.R
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 data class SelaServerItem(
@@ -82,6 +86,8 @@ data class SelaServerSheetLabels(
     val allFailedHint: String = "اینترنت را بررسی کنید، دکمه به‌روزرسانی را بزنید یا سرور جدید اضافه کنید.",
     val pingTimeout: String = "ناموفق",
     val pingUntested: String = "تست نشده",
+    val deletedPrefix: String = "سرور حذف شد:",
+    val undoDelete: String = "بازگردانی",
 )
 
 @Composable
@@ -110,8 +116,45 @@ fun SelaServerSheet(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var showAddMenu by remember { mutableStateOf(false) }
-    val sortedServers = remember(servers) {
-        servers.sortedWith(
+    var pendingDelete by remember { mutableStateOf<SelaServerItem?>(null) }
+    val currentOnDeleteServer by rememberUpdatedState(onDeleteServer)
+    val currentPendingDelete by rememberUpdatedState(pendingDelete)
+
+    fun commitPendingDelete() {
+        val item = pendingDelete ?: return
+        pendingDelete = null
+        currentOnDeleteServer(item)
+    }
+
+    LaunchedEffect(pendingDelete) {
+        val item = pendingDelete ?: return@LaunchedEffect
+        delay(4000L)
+        if (pendingDelete?.guid == item.guid) {
+            pendingDelete = null
+            currentOnDeleteServer(item)
+        }
+    }
+
+    LaunchedEffect(visible) {
+        if (!visible) {
+            commitPendingDelete()
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            currentPendingDelete?.let { item ->
+                currentOnDeleteServer(item)
+            }
+        }
+    }
+
+    val visibleServers = remember(servers, pendingDelete) {
+        val hiddenGuid = pendingDelete?.guid
+        if (hiddenGuid == null) servers else servers.filterNot { it.guid == hiddenGuid }
+    }
+    val sortedServers = remember(visibleServers) {
+        visibleServers.sortedWith(
             compareBy<SelaServerItem>(
                 { server ->
                     when {
@@ -178,11 +221,14 @@ fun SelaServerSheet(
                         ToolbarChip(
                             iconRes = R.drawable.ic_stopwatch_24dp,
                             label = labels.testPing,
-                            enabled = servers.isNotEmpty() && !isTestingPing,
+                            enabled = visibleServers.isNotEmpty() && !isTestingPing,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("server_test_ping_button"),
-                            onClick = onTestPing,
+                            onClick = {
+                                commitPendingDelete()
+                                onTestPing()
+                            },
                         )
 
                         ToolbarChip(
@@ -192,7 +238,10 @@ fun SelaServerSheet(
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("server_refresh_button"),
-                            onClick = onRefresh,
+                            onClick = {
+                                commitPendingDelete()
+                                onRefresh()
+                            },
                         )
 
                         Box(modifier = Modifier.weight(1f)) {
@@ -245,7 +294,7 @@ fun SelaServerSheet(
                             .weight(1f)
                             .fillMaxWidth(),
                     ) {
-                        if (servers.isEmpty()) {
+                        if (visibleServers.isEmpty()) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -281,7 +330,12 @@ fun SelaServerSheet(
                         } else {
                             LazyColumn(
                                 state = listState,
-                                contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 28.dp),
+                                contentPadding = PaddingValues(
+                                    start = 16.dp,
+                                    top = 12.dp,
+                                    end = 16.dp,
+                                    bottom = if (pendingDelete != null) 76.dp else 28.dp,
+                                ),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxSize(),
                             ) {
@@ -323,7 +377,10 @@ fun SelaServerSheet(
                                                 shape = RoundedCornerShape(16.dp),
                                             )
                                             .testTag("auto_server_row")
-                                            .clickable(onClick = onSelectAuto)
+                                            .clickable {
+                                                commitPendingDelete()
+                                                onSelectAuto()
+                                            }
                                             .padding(horizontal = 12.dp, vertical = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
@@ -395,7 +452,10 @@ fun SelaServerSheet(
                                                 color = if (isSelected) p.primary else Color.Transparent,
                                                 shape = RoundedCornerShape(16.dp),
                                             )
-                                            .clickable { onSelectServer(server) }
+                                            .clickable {
+                                                commitPendingDelete()
+                                                onSelectServer(server)
+                                            }
                                             .padding(horizontal = 12.dp, vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
@@ -442,8 +502,12 @@ fun SelaServerSheet(
                                                     .clip(RoundedCornerShape(10.dp))
                                                     .alpha(if (isLocked) 0.3f else 0.72f)
                                                     .clickable {
-                                                        if (isLocked) onLockedDeleteAttempt()
-                                                        else onDeleteServer(server)
+                                                        if (isLocked) {
+                                                            onLockedDeleteAttempt()
+                                                        } else {
+                                                            commitPendingDelete()
+                                                            pendingDelete = server
+                                                        }
                                                     },
                                                 contentAlignment = Alignment.Center,
                                             ) {
@@ -469,7 +533,7 @@ fun SelaServerSheet(
                             }
                         }
 
-                        if (listState.canScrollForward) {
+                        if (listState.canScrollForward && pendingDelete == null) {
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
@@ -494,6 +558,51 @@ fun SelaServerSheet(
                                     tint = p.textSecondary,
                                     modifier = Modifier.size(18.dp),
                                 )
+                            }
+                        }
+
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = pendingDelete != null,
+                            enter = fadeIn(),
+                            exit = fadeOut(),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                        ) {
+                            val deletedItem = pendingDelete
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(p.surface)
+                                    .border(1.dp, p.border, RoundedCornerShape(14.dp))
+                                    .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "${labels.deletedPrefix} ${deletedItem?.title.orEmpty()}",
+                                    color = p.textPrimary,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .testTag("undo_delete_server_button")
+                                        .clickable { pendingDelete = null }
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = labels.undoDelete,
+                                        color = p.primary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
                             }
                         }
                     }
