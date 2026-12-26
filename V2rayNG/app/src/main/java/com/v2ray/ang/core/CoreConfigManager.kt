@@ -213,7 +213,9 @@ object CoreConfigManager {
         // (added by getDns / getCustomLocalDns) to use the balancer, then add
         // the catch-all balancer rule.
         if (primaryResolvedOutbound.resolvedType == CoreResolvedType.POLICYGROUP) {
-            if (v2rayConfig.routing.domainStrategy == "IPIfNonMatch") {
+            if (v2rayConfig.routing.domainStrategy == "IPIfNonMatch" ||
+                v2rayConfig.routing.domainStrategy == "IPOnDemand"
+            ) {
                 v2rayConfig.routing.rules.add(
                     V2rayConfig.RoutingBean.RulesBean(
                         ip = arrayListOf("0.0.0.0/0", "::/0"),
