@@ -139,7 +139,7 @@ fun SelaServerSheet(
                 ),
             contentAlignment = Alignment.BottomCenter,
         ) {
-            val sheetHeight = (maxHeight * 0.68f).coerceIn(400.dp, 560.dp)
+            val sheetHeight = (maxHeight * 0.65f).coerceIn(390.dp, 540.dp)
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
