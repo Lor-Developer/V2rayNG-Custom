@@ -26,6 +26,8 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,7 +67,6 @@ private const val KEY_SELA_AUTO_CONNECT = "sela_auto_connect"
 private const val KEY_SELA_AUTO_SERVER = "sela_auto_server"
 private const val RECONNECT_TOAST = "برای اعمال تغییرات، یک بار قطع و وصل کنید."
 private const val ROUTING_SAVED_TOAST = "مسیر اتصال ذخیره شد."
-private const val ROUTING_APPLIED_TOAST = "مسیر اتصال ذخیره و روی هسته اعمال شد."
 private const val ROUTING_ERROR_TOAST = "ذخیره مسیر اتصال ناموفق بود."
 private const val LOCKED_DELETE_TOAST = "برای حذف این سرور، ابتدا اتصال را قطع کنید."
 private const val DUPLICATE_SERVER_TOAST = "این سرور قبلاً اضافه شده است."
@@ -101,6 +102,8 @@ fun SelaMainScreen(
     val isRunning = uiState.isRunning
     val isConnecting = uiState.status is MainStatus.Testing && !isRunning
     val allUnreachable = serverItems.isNotEmpty() && serverItems.all { it.pingMs < 0L }
+    val currentServerItems by rememberUpdatedState(serverItems)
+    val currentIsRunning by rememberUpdatedState(isRunning)
 
     var showServerSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
@@ -108,6 +111,8 @@ fun SelaMainScreen(
     var showPerAppSheet by remember { mutableStateOf(false) }
     var dialError by remember { mutableStateOf(false) }
     var offlineError by remember { mutableStateOf(false) }
+    var pendingAutoConnect by remember { mutableStateOf(false) }
+    var autoConnectTestStarted by remember { mutableStateOf(false) }
     var elapsedSeconds by remember { mutableLongStateOf(0L) }
 
     // Close the top-most open sheet on phone Back instead of exiting the app
@@ -179,7 +184,7 @@ fun SelaMainScreen(
         MmkvManager.encodeSettings(KEY_SELA_ROUTING, if (isGlobal) "global" else "bypass")
         MmkvManager.encodeSettings(
             AppConfig.PREF_ROUTING_DOMAIN_STRATEGY,
-            if (isGlobal) "AsIs" else "IPIfNonMatch",
+            if (isGlobal) "AsIs" else "IPOnDemand",
         )
         val preset = if (isGlobal) RoutingType.GLOBAL else resolveDomesticRoutingPreset(context)
         return SettingsManager.resetRoutingRulesetsFromPresets(context, preset) != null
@@ -189,7 +194,7 @@ fun SelaMainScreen(
     LaunchedEffect(Unit) {
         val savedMode = MmkvManager.decodeSettingsString(KEY_SELA_ROUTING, null)
         val existingRules = MmkvManager.decodeRoutingRulesets()
-        val expectedStrategy = if (savedMode == "global") "AsIs" else "IPIfNonMatch"
+        val expectedStrategy = if (savedMode == "global") "AsIs" else "IPOnDemand"
         val currentStrategy = MmkvManager.decodeSettingsString(AppConfig.PREF_ROUTING_DOMAIN_STRATEGY)
 
         if (savedMode == null || existingRules.isNullOrEmpty()) {
@@ -227,6 +232,8 @@ fun SelaMainScreen(
 
     LaunchedEffect(isRunning) {
         if (isRunning) {
+            pendingAutoConnect = false
+            autoConnectTestStarted = false
             dialError = false
             offlineError = false
             elapsedSeconds = 0L
@@ -236,6 +243,43 @@ fun SelaMainScreen(
             }
         } else {
             elapsedSeconds = 0L
+        }
+    }
+
+    // Wait for real-delay ping test before connecting in auto-select mode
+    LaunchedEffect(pendingAutoConnect, uiState.isTesting) {
+        if (!pendingAutoConnect) {
+            autoConnectTestStarted = false
+            return@LaunchedEffect
+        }
+        if (uiState.isTesting) {
+            autoConnectTestStarted = true
+            return@LaunchedEffect
+        }
+        if (!autoConnectTestStarted) {
+            delay(250L)
+            if (uiState.isTesting || !pendingAutoConnect) return@LaunchedEffect
+        }
+        if (currentServerItems.none { it.pingMs > 0L }) {
+            delay(350L)
+        }
+        if (!pendingAutoConnect) return@LaunchedEffect
+        pendingAutoConnect = false
+        autoConnectTestStarted = false
+        if (currentIsRunning) return@LaunchedEffect
+
+        val best = currentServerItems.filter { it.pingMs > 0L }.minByOrNull { it.pingMs }
+        if (best != null) {
+            mainViewModel.updateSelectedGuid(best.guid)
+            delay(150L)
+            if (hasInternetConnection(context)) {
+                onAction(MainAction.ToggleService)
+            } else {
+                offlineError = true
+                dialError = true
+            }
+        } else {
+            dialError = true
         }
     }
 
@@ -258,7 +302,7 @@ fun SelaMainScreen(
     }
 
     // Reliable auto-connect on launch: wait for network/state to settle and retry briefly
-    var autoConnectDone by remember { mutableStateOf(false) }
+    var autoConnectDone by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(autoConnectEnabled, serverItems.isNotEmpty()) {
         if (!autoConnectEnabled || autoConnectDone || isRunning || serverItems.isEmpty()) return@LaunchedEffect
         delay(450L)
@@ -278,18 +322,29 @@ fun SelaMainScreen(
             offlineError = true
             dialError = true
         } else if (!isRunning) {
-            val best = serverItems.filter { it.pingMs > 0L }.minByOrNull { it.pingMs } ?: serverItems.first()
             if (autoSelected) {
-                mainViewModel.updateSelectedGuid(best.guid)
-                delay(150L)
+                val best = serverItems.filter { it.pingMs > 0L }.minByOrNull { it.pingMs }
+                if (best != null) {
+                    mainViewModel.updateSelectedGuid(best.guid)
+                    delay(150L)
+                    onAction(MainAction.ToggleService)
+                } else if (uiState.isTesting) {
+                    autoConnectTestStarted = true
+                    pendingAutoConnect = true
+                } else {
+                    autoConnectTestStarted = false
+                    pendingAutoConnect = true
+                    onAction(MainAction.TestRealAllServers)
+                }
+            } else {
+                onAction(MainAction.ToggleService)
             }
-            onAction(MainAction.ToggleService)
         }
     }
 
     val dialState = when {
         isRunning -> SelaDialState.CONNECTED
-        isConnecting -> SelaDialState.CONNECTING
+        isConnecting || pendingAutoConnect -> SelaDialState.CONNECTING
         dialError -> SelaDialState.ERROR
         else -> SelaDialState.READY
     }
@@ -336,6 +391,12 @@ fun SelaMainScreen(
         else -> "فقط انتخاب‌شده‌ها (${perAppSelected.size})"
     }
 
+    fun cancelConnecting() {
+        pendingAutoConnect = false
+        autoConnectTestStarted = false
+        mainViewModel.cancelAllPing()
+    }
+
     fun startConnection() {
         if (serverItems.isEmpty()) {
             showServerSheet = true
@@ -354,8 +415,19 @@ fun SelaMainScreen(
         offlineError = false
         dialError = false
         if (autoSelected) {
-            val fastest = serverItems.filter { it.pingMs > 0L }.minByOrNull { it.pingMs } ?: serverItems.first()
-            mainViewModel.updateSelectedGuid(fastest.guid)
+            val fastest = serverItems.filter { it.pingMs > 0L }.minByOrNull { it.pingMs }
+            if (fastest != null) {
+                mainViewModel.updateSelectedGuid(fastest.guid)
+                onAction(MainAction.ToggleService)
+            } else if (uiState.isTesting) {
+                autoConnectTestStarted = true
+                pendingAutoConnect = true
+            } else {
+                autoConnectTestStarted = false
+                pendingAutoConnect = true
+                onAction(MainAction.TestRealAllServers)
+            }
+            return
         }
         onAction(MainAction.ToggleService)
     }
@@ -396,7 +468,11 @@ fun SelaMainScreen(
                 statusText = dialStatusText,
                 buttonLabel = dialButtonLabel,
                 onToggle = {
-                    if (isRunning) onAction(MainAction.ToggleService) else startConnection()
+                    when {
+                        isRunning -> onAction(MainAction.ToggleService)
+                        isConnecting || pendingAutoConnect -> cancelConnecting()
+                        else -> startConnection()
+                    }
                 },
                 errorHint = if (dialError) {
                     when {
@@ -454,11 +530,33 @@ fun SelaMainScreen(
                 offlineError = false
                 showServerSheet = false
                 if (!allUnreachable && serverItems.isNotEmpty()) {
-                    val fastest = serverItems.filter { it.pingMs > 0L }.minByOrNull { it.pingMs } ?: serverItems.first()
-                    onAction(MainAction.SelectServer(fastest.guid))
+                    val fastest = serverItems.filter { it.pingMs > 0L }.minByOrNull { it.pingMs }
+                    if (fastest != null) {
+                        onAction(MainAction.SelectServer(fastest.guid))
+                    } else if (!isRunning) {
+                        if (hasInternetConnection(context)) {
+                            if (uiState.isTesting) {
+                                autoConnectTestStarted = true
+                                pendingAutoConnect = true
+                            } else {
+                                autoConnectTestStarted = false
+                                pendingAutoConnect = true
+                                onAction(MainAction.TestRealAllServers)
+                            }
+                        } else {
+                            offlineError = true
+                            dialError = true
+                        }
+                    }
                 }
             },
             onSelectServer = { item ->
+                val wasAutoConnecting = pendingAutoConnect
+                pendingAutoConnect = false
+                autoConnectTestStarted = false
+                if (wasAutoConnecting && uiState.isTesting) {
+                    mainViewModel.cancelAllPing()
+                }
                 autoSelected = false
                 MmkvManager.encodeSettings(KEY_SELA_AUTO_SERVER, false)
                 dialError = false
@@ -480,7 +578,11 @@ fun SelaMainScreen(
             onAddClipboard = { onAction(MainAction.ImportClipboard) },
             onAddFile = { onAction(MainAction.ImportConfigLocal) },
             onRefresh = { onAction(MainAction.UpdateSubscriptions) },
-            onTestPing = { onAction(MainAction.TestAllServers) },
+            onTestPing = {
+                pendingAutoConnect = false
+                autoConnectTestStarted = false
+                onAction(MainAction.TestRealAllServers)
+            },
         )
 
         // Settings sheet
@@ -504,8 +606,7 @@ fun SelaMainScreen(
                 if (!applied) {
                     showToast(ROUTING_ERROR_TOAST)
                 } else if (isRunning && changed) {
-                    onAction(MainAction.RestartService)
-                    showToast(ROUTING_APPLIED_TOAST)
+                    showToast(RECONNECT_TOAST)
                 } else {
                     showToast(ROUTING_SAVED_TOAST)
                 }
