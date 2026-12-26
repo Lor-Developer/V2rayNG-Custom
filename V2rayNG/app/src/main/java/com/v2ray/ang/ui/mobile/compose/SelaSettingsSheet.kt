@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -35,7 +36,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,7 +55,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,6 +69,12 @@ import kotlin.math.sin
 enum class SelaRoutingMode {
     BYPASS_DOMESTIC,
     GLOBAL,
+}
+
+private enum class SelaSettingsSection {
+    ROUTING,
+    THEME,
+    AUTO_CONNECT,
 }
 
 enum class SelaUpdateState {
@@ -88,7 +97,7 @@ data class SelaSettingsSheetLabels(
     val routingTitle: String = "مسیر اتصال",
     val routingForeignOnly: String = "سایت‌های خارجی",
     val routingAllSites: String = "همه سایت‌ها",
-    val routingExpandedHint: String = "ترافیک سایت‌های داخلی بدون وی‌پی‌ان عبور می‌کند.",
+    val routingExpandedHint: String = "تفکیک بر اساس IP سرور انجام می‌شود؛ سرورهای داخل ایران بدون وی‌پی‌ان عبور می‌کنند.",
     val languageTitle: String = "زبان برنامه",
     val languageComingSoon: String = "به‌زودی",
     val themeTitle: String = "پوسته برنامه",
@@ -142,14 +151,8 @@ fun SelaSettingsSheet(
     labels: SelaSettingsSheetLabels = SelaSettingsSheetLabels(),
 ) {
     val p = SelaThemeTokens.palette
-    val screenH = LocalConfiguration.current.screenHeightDp
-    val sheetHeight = (screenH * 0.65f).dp.coerceIn(410.dp, 520.dp)
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
-
-    var routingExpanded by remember { mutableStateOf(false) }
-    var themeExpanded by remember { mutableStateOf(false) }
-    var autoConnectExpanded by remember { mutableStateOf(false) }
 
     val routingSubtitle = when (routingMode) {
         SelaRoutingMode.BYPASS_DOMESTIC -> labels.routingForeignOnly
@@ -178,7 +181,15 @@ fun SelaSettingsSheet(
     }
 
     AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut()) {
-        Box(
+        var expandedSection by remember { mutableStateOf<SelaSettingsSection?>(null) }
+
+        LaunchedEffect(visible) {
+            if (visible) {
+                expandedSection = null
+            }
+        }
+
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(p.scrim)
@@ -189,6 +200,7 @@ fun SelaSettingsSheet(
                 ),
             contentAlignment = Alignment.BottomCenter,
         ) {
+            val sheetHeight = (maxHeight * 0.65f).coerceIn(390.dp, 540.dp)
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -202,7 +214,6 @@ fun SelaSettingsSheet(
                 color = p.surfaceSheet,
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Minimal drag handle only
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -218,21 +229,27 @@ fun SelaSettingsSheet(
                         )
                     }
 
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                    ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .verticalScroll(scrollState)
                                 .padding(horizontal = 16.dp, vertical = 4.dp),
                         ) {
-                            // 1. Routing mode
                             SettingsRow(
                                 iconRes = R.drawable.ic_routing_24dp,
                                 title = labels.routingTitle,
                                 subtitle = routingSubtitle,
-                                onClick = { routingExpanded = !routingExpanded },
+                                testTag = "settings_routing_row",
+                                onClick = {
+                                    expandedSection = if (expandedSection == SelaSettingsSection.ROUTING) null else SelaSettingsSection.ROUTING
+                                },
                             )
-                            AnimatedVisibility(visible = routingExpanded) {
+                            AnimatedVisibility(visible = expandedSection == SelaSettingsSection.ROUTING) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -243,7 +260,7 @@ fun SelaSettingsSheet(
                                         label = labels.routingForeignOnly,
                                         selected = routingMode == SelaRoutingMode.BYPASS_DOMESTIC,
                                         onClick = {
-                                            routingExpanded = false
+                                            expandedSection = null
                                             onSelectRouting(SelaRoutingMode.BYPASS_DOMESTIC)
                                         },
                                     )
@@ -251,7 +268,7 @@ fun SelaSettingsSheet(
                                         label = labels.routingAllSites,
                                         selected = routingMode == SelaRoutingMode.GLOBAL,
                                         onClick = {
-                                            routingExpanded = false
+                                            expandedSection = null
                                             onSelectRouting(SelaRoutingMode.GLOBAL)
                                         },
                                     )
@@ -265,30 +282,26 @@ fun SelaSettingsSheet(
                             }
                             HorizontalDivider(thickness = 1.dp, color = p.divider)
 
-                            // 2. Per-app proxy
                             SettingsRow(
                                 iconContent = {
-                                    SelaPerAppGlyph(
-                                        color = p.primary,
-                                        modifier = Modifier.size(19.dp),
-                                    )
+                                    SelaPerAppGlyph(color = p.primary, modifier = Modifier.size(19.dp))
                                 },
                                 title = labels.perAppTitle,
                                 subtitle = perAppSummary,
+                                testTag = "settings_per_app_row",
                                 onClick = onOpenPerApp,
                             )
                             HorizontalDivider(thickness = 1.dp, color = p.divider)
 
-                            // 3. Language
                             SettingsRow(
                                 iconRes = R.drawable.ic_translate_24dp,
                                 title = labels.languageTitle,
                                 subtitle = selectedLangLabel,
+                                testTag = "settings_language_row",
                                 onClick = onOpenLanguage,
                             )
                             HorizontalDivider(thickness = 1.dp, color = p.divider)
 
-                            // 4. App theme (System / Light / Dark)
                             SettingsRow(
                                 iconContent = {
                                     SelaThemeGlyph(
@@ -300,9 +313,12 @@ fun SelaSettingsSheet(
                                 },
                                 title = labels.themeTitle,
                                 subtitle = themeSubtitle,
-                                onClick = { themeExpanded = !themeExpanded },
+                                testTag = "settings_theme_row",
+                                onClick = {
+                                    expandedSection = if (expandedSection == SelaSettingsSection.THEME) null else SelaSettingsSection.THEME
+                                },
                             )
-                            AnimatedVisibility(visible = themeExpanded) {
+                            AnimatedVisibility(visible = expandedSection == SelaSettingsSection.THEME) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -313,7 +329,7 @@ fun SelaSettingsSheet(
                                         label = labels.themeSystem,
                                         selected = themeMode != "1" && themeMode != "2",
                                         onClick = {
-                                            themeExpanded = false
+                                            expandedSection = null
                                             onSelectThemeMode("0")
                                         },
                                     )
@@ -321,7 +337,7 @@ fun SelaSettingsSheet(
                                         label = labels.themeLight,
                                         selected = themeMode == "1",
                                         onClick = {
-                                            themeExpanded = false
+                                            expandedSection = null
                                             onSelectThemeMode("1")
                                         },
                                     )
@@ -329,7 +345,7 @@ fun SelaSettingsSheet(
                                         label = labels.themeDark,
                                         selected = themeMode == "2",
                                         onClick = {
-                                            themeExpanded = false
+                                            expandedSection = null
                                             onSelectThemeMode("2")
                                         },
                                     )
@@ -337,19 +353,18 @@ fun SelaSettingsSheet(
                             }
                             HorizontalDivider(thickness = 1.dp, color = p.divider)
 
-                            // 5. Auto-connect on launch (inline radio style matching Routing & Theme)
                             SettingsRow(
                                 iconContent = {
-                                    SelaAutoConnectGlyph(
-                                        color = p.primary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
+                                    SelaAutoConnectGlyph(color = p.primary, modifier = Modifier.size(18.dp))
                                 },
                                 title = labels.autoConnectTitle,
                                 subtitle = autoConnectSubtitle,
-                                onClick = { autoConnectExpanded = !autoConnectExpanded },
+                                testTag = "settings_autoconnect_row",
+                                onClick = {
+                                    expandedSection = if (expandedSection == SelaSettingsSection.AUTO_CONNECT) null else SelaSettingsSection.AUTO_CONNECT
+                                },
                             )
-                            AnimatedVisibility(visible = autoConnectExpanded) {
+                            AnimatedVisibility(visible = expandedSection == SelaSettingsSection.AUTO_CONNECT) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -360,7 +375,7 @@ fun SelaSettingsSheet(
                                         label = labels.autoConnectDisabledLabel,
                                         selected = !autoConnectEnabled,
                                         onClick = {
-                                            autoConnectExpanded = false
+                                            expandedSection = null
                                             if (autoConnectEnabled) onToggleAutoConnect(false)
                                         },
                                     )
@@ -368,7 +383,7 @@ fun SelaSettingsSheet(
                                         label = labels.autoConnectEnabledLabel,
                                         selected = autoConnectEnabled,
                                         onClick = {
-                                            autoConnectExpanded = false
+                                            expandedSection = null
                                             if (!autoConnectEnabled) onToggleAutoConnect(true)
                                         },
                                     )
@@ -382,25 +397,22 @@ fun SelaSettingsSheet(
                             }
                             HorizontalDivider(thickness = 1.dp, color = p.divider)
 
-                            // 6. Support & channel (above Check Update)
                             SettingsRow(
                                 iconRes = R.drawable.ic_telegram_24dp,
                                 title = labels.supportTitle,
                                 subtitle = labels.supportSubtitle,
+                                testTag = "settings_support_row",
                                 onClick = onOpenSupport,
                             )
                             HorizontalDivider(thickness = 1.dp, color = p.divider)
 
-                            // 7. Check for updates
                             SettingsRow(
                                 iconContent = {
-                                    SelaUpdateGlyph(
-                                        color = p.primary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
+                                    SelaUpdateGlyph(color = p.primary, modifier = Modifier.size(18.dp))
                                 },
                                 title = labels.checkUpdateTitle,
                                 subtitle = updateSubtitle,
+                                testTag = "settings_update_row",
                                 onClick = {
                                     when (updateState) {
                                         SelaUpdateState.IDLE,
@@ -433,7 +445,9 @@ fun SelaSettingsSheet(
                                                 onClick = onStartDownloadUpdate,
                                                 shape = RoundedCornerShape(12.dp),
                                                 colors = ButtonDefaults.buttonColors(containerColor = p.primary),
-                                                modifier = Modifier.fillMaxWidth().height(40.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(48.dp),
                                             ) {
                                                 Text(
                                                     text = labels.updateDownloadBtn,
@@ -446,7 +460,10 @@ fun SelaSettingsSheet(
                                         SelaUpdateState.DOWNLOADING -> {
                                             LinearProgressIndicator(
                                                 progress = { updateProgress.coerceIn(0f, 1f) },
-                                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(6.dp)
+                                                    .clip(CircleShape),
                                                 color = p.primary,
                                                 trackColor = p.border,
                                             )
@@ -454,7 +471,9 @@ fun SelaSettingsSheet(
                                                 onClick = onCancelDownloadUpdate,
                                                 shape = RoundedCornerShape(12.dp),
                                                 border = BorderStroke(1.dp, p.border),
-                                                modifier = Modifier.fillMaxWidth().height(38.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(48.dp),
                                             ) {
                                                 Text(
                                                     text = labels.updateCancelBtn,
@@ -469,7 +488,9 @@ fun SelaSettingsSheet(
                                                 onClick = onInstallUpdate,
                                                 shape = RoundedCornerShape(12.dp),
                                                 colors = ButtonDefaults.buttonColors(containerColor = p.success),
-                                                modifier = Modifier.fillMaxWidth().height(40.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(48.dp),
                                             ) {
                                                 Text(
                                                     text = labels.updateInstallBtn,
@@ -492,7 +513,8 @@ fun SelaSettingsSheet(
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .padding(bottom = 8.dp)
-                                    .size(30.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .size(32.dp)
                                     .clip(CircleShape)
                                     .background(p.surface)
                                     .border(1.dp, p.border, CircleShape)
@@ -531,11 +553,9 @@ fun SelaLanguageSheet(
     onSelectLanguage: (String) -> Unit,
 ) {
     val p = SelaThemeTokens.palette
-    val screenH = LocalConfiguration.current.screenHeightDp
-    val sheetHeight = (screenH * 0.65f).dp.coerceIn(410.dp, 520.dp)
 
     AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut()) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(p.scrim)
@@ -546,6 +566,7 @@ fun SelaLanguageSheet(
                 ),
             contentAlignment = Alignment.BottomCenter,
         ) {
+            val sheetHeight = (maxHeight * 0.65f).coerceIn(390.dp, 540.dp)
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -582,7 +603,9 @@ fun SelaLanguageSheet(
                     )
                     HorizontalDivider(thickness = 1.dp, color = p.divider)
                     LazyColumn(
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
                         contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 24.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -639,6 +662,7 @@ private fun SettingsRow(
     iconContent: (@Composable () -> Unit)? = null,
     title: String,
     subtitle: String,
+    testTag: String,
     maxSubtitleLines: Int = 1,
     onClick: () -> Unit,
 ) {
@@ -647,6 +671,7 @@ private fun SettingsRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
+            .testTag(testTag)
             .clickable(onClick = onClick)
             .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -692,18 +717,11 @@ private fun SettingsRow(
 }
 
 @Composable
-private fun SelaPerAppGlyph(
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
+private fun SelaPerAppGlyph(color: Color, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val stroke = Stroke(
-            width = size.minDimension * 0.095f,
-            cap = StrokeCap.Round,
-            join = StrokeJoin.Round,
-        )
+        val stroke = Stroke(width = size.minDimension * 0.095f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         val topLayer = Path().apply {
             moveTo(w * 0.50f, h * 0.14f)
             lineTo(w * 0.86f, h * 0.32f)
@@ -728,18 +746,11 @@ private fun SelaPerAppGlyph(
 }
 
 @Composable
-private fun SelaAutoConnectGlyph(
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
+private fun SelaAutoConnectGlyph(color: Color, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val stroke = Stroke(
-            width = size.minDimension * 0.1f,
-            cap = StrokeCap.Round,
-            join = StrokeJoin.Round,
-        )
+        val stroke = Stroke(width = size.minDimension * 0.1f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         val playPath = Path().apply {
             moveTo(w * 0.27f, h * 0.18f)
             lineTo(w * 0.81f, h * 0.50f)
@@ -751,10 +762,7 @@ private fun SelaAutoConnectGlyph(
 }
 
 @Composable
-private fun SelaUpdateGlyph(
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
+private fun SelaUpdateGlyph(color: Color, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val cx = size.width / 2f
         val cy = size.height / 2f
@@ -765,49 +773,22 @@ private fun SelaUpdateGlyph(
         val arcSize = Size(r * 2f, r * 2f)
         val arrowLen = size.minDimension * 0.17f
 
-        drawArc(
-            color = color,
-            startAngle = -150f,
-            sweepAngle = 125f,
-            useCenter = false,
-            topLeft = arcTopLeft,
-            size = arcSize,
-            style = stroke,
-        )
+        drawArc(color, -150f, 125f, false, arcTopLeft, arcSize, style = stroke)
         val topTipAngle = Math.toRadians(-25.0)
-        val topTip = Offset(
-            cx + (r * cos(topTipAngle)).toFloat(),
-            cy + (r * sin(topTipAngle)).toFloat(),
-        )
+        val topTip = Offset(cx + (r * cos(topTipAngle)).toFloat(), cy + (r * sin(topTipAngle)).toFloat())
         drawLine(color, topTip, Offset(topTip.x - arrowLen, topTip.y), strokeWidth = sw, cap = StrokeCap.Round)
         drawLine(color, topTip, Offset(topTip.x, topTip.y - arrowLen), strokeWidth = sw, cap = StrokeCap.Round)
 
-        drawArc(
-            color = color,
-            startAngle = 30f,
-            sweepAngle = 125f,
-            useCenter = false,
-            topLeft = arcTopLeft,
-            size = arcSize,
-            style = stroke,
-        )
+        drawArc(color, 30f, 125f, false, arcTopLeft, arcSize, style = stroke)
         val bottomTipAngle = Math.toRadians(155.0)
-        val bottomTip = Offset(
-            cx + (r * cos(bottomTipAngle)).toFloat(),
-            cy + (r * sin(bottomTipAngle)).toFloat(),
-        )
+        val bottomTip = Offset(cx + (r * cos(bottomTipAngle)).toFloat(), cy + (r * sin(bottomTipAngle)).toFloat())
         drawLine(color, bottomTip, Offset(bottomTip.x + arrowLen, bottomTip.y), strokeWidth = sw, cap = StrokeCap.Round)
         drawLine(color, bottomTip, Offset(bottomTip.x, bottomTip.y + arrowLen), strokeWidth = sw, cap = StrokeCap.Round)
     }
 }
 
 @Composable
-private fun SelaThemeGlyph(
-    mode: String,
-    color: Color,
-    cutoutColor: Color,
-    modifier: Modifier = Modifier,
-) {
+private fun SelaThemeGlyph(mode: String, color: Color, cutoutColor: Color, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val c = Offset(size.width / 2f, size.height / 2f)
         when (mode) {
@@ -848,20 +829,17 @@ private fun SelaThemeGlyph(
 }
 
 @Composable
-private fun InlineRadioItem(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
+private fun InlineRadioItem(label: String, selected: Boolean, onClick: () -> Unit) {
     val p = SelaThemeTokens.palette
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(12.dp))
             .background(if (selected) p.primaryTint else p.surfaceSoft)
             .border(1.dp, if (selected) p.primary else Color.Transparent, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
